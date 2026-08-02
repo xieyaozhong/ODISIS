@@ -5,11 +5,13 @@ import test from "node:test";
 const root = new URL("../", import.meta.url);
 
 test("exports a complete Odyssey game shell", async () => {
-  const [html, component, layout, packageJson] = await Promise.all([
+  const [html, component, layout, packageJson, styles, fleetEngine] = await Promise.all([
     readFile(new URL("dist/client/index.html", root), "utf8"),
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
     readFile(new URL("app/layout.tsx", root), "utf8"),
     readFile(new URL("package.json", root), "utf8"),
+    readFile(new URL("app/globals.css", root), "utf8"),
+    readFile(new URL("components/fleet-engine.ts", root), "utf8"),
   ]);
 
   assert.match(html, /<html lang="zh-Hant"/i);
@@ -23,6 +25,15 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /e3:/);
   assert.match(component, /e4:/);
   assert.match(component, /e5:/);
+  assert.match(component, /船員區/);
+  assert.match(component, /貨艙區/);
+  assert.match(component, /特殊招募/);
+  assert.match(component, /odisis-voyage-v2/);
+  assert.match(fleetEngine, /polyphemus/);
+  assert.match(fleetEngine, /circe/);
+  assert.match(fleetEngine, /CARGO_CAPACITY = 8/);
+  assert.doesNotMatch(component, /describeDelta|choice__deltas|aria-label="數值影響"/);
+  assert.doesNotMatch(styles, /choice__deltas/);
   assert.doesNotMatch(component, /Christopher Nolan|Matt Damon|Universal|IMAX/);
   assert.doesNotMatch(layout, /codex-preview|Starter Project/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
