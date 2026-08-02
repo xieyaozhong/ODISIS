@@ -8,6 +8,25 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  aboardCrew,
+  applyFleetEffects,
+  CARGO_CAPACITY,
+  CARGO_CATALOG,
+  CREW_CATALOG,
+  createInitialCargo,
+  createInitialCrew,
+  hasCrew,
+  hasItem,
+  normalizeFleetState,
+  occupiedCargoSlots,
+  type CargoHold,
+  type CrewId,
+  type CrewRoster,
+  type FleetEffect,
+  type FleetEvent,
+  type ItemId,
+} from "./fleet-engine";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -17,16 +36,21 @@ type Outcome = {
   next: string;
   delta?: Partial<Stats>;
   flags?: string[];
+  effects?: FleetEffect[];
   result: string;
 };
 
 type GameState = {
+  version: 2;
   started: boolean;
   sceneId: string;
   stats: Stats;
   flags: Record<string, boolean>;
+  crew: CrewRoster;
+  cargo: CargoHold;
   history: Array<{ scene: string; choice: string }>;
   lastResult: string;
+  lastFleetEvents: FleetEvent[];
   choicesMade: number;
 };
 
@@ -36,6 +60,8 @@ type Choice = {
   outcome: Outcome | ((state: GameState) => Outcome);
   requires?: (state: GameState) => boolean;
   requirement?: string;
+  visible?: (state: GameState) => boolean;
+  tag?: string;
 };
 
 type Scene = {
@@ -51,17 +77,24 @@ type Scene = {
   };
 };
 
-const STORAGE_KEY = "odisis-voyage-v1";
+const STORAGE_KEY = "odisis-voyage-v2";
+const LEGACY_STORAGE_KEY = "odisis-voyage-v1";
 
-const INITIAL_STATE: GameState = {
-  started: false,
-  sceneId: "s01",
-  stats: { wit: 3, hearts: 3, wrath: 1 },
-  flags: {},
-  history: [],
-  lastResult: "",
-  choicesMade: 0,
-};
+function createInitialState(): GameState {
+  return {
+    version: 2,
+    started: false,
+    sceneId: "s01",
+    stats: { wit: 3, hearts: 3, wrath: 1 },
+    flags: {},
+    crew: createInitialCrew(),
+    cargo: createInitialCargo(),
+    history: [],
+    lastResult: "",
+    lastFleetEvents: [],
+    choicesMade: 0,
+  };
+}
 
 const SCENES: Record<string, Scene> = {
   s01: {
@@ -80,6 +113,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s02",
           delta: { hearts: 1, wrath: -1 },
+          effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
           result: "你收起染血的旗。船員第一次相信，這趟航程不是另一場戰爭。",
         },
       },
@@ -89,7 +123,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { wit: 1, wrath: 1 },
-          result: "你讀對了風，卻也讓海神看見一個仍把命運當敵人的人。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "你讀對了風，卻沒能救回被第一道冬浪捲走的人；海神也看見一個仍把命運當敵人的王。",
         },
       },
     ],
@@ -110,6 +145,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { wit: 1, hearts: 1 },
+          effects: [{ type: "item", itemId: "lotusSalt", amount: 1 }],
           result: "苦味割開迷霧。被救回的人把你的名字當成繩索抓緊。",
         },
       },
@@ -119,7 +155,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { hearts: -1, wrath: 1 },
-          result: "花香變成焦煙。你救回他們的身體，卻沒有得到感謝。",
+          effects: [{ type: "kill", crewIds: ["polites"] }],
+          result: "花香變成焦煙。你救回大多數人的身體，卻沒能把最先衝進火裡的斥候帶回來。",
         },
       },
       {
@@ -128,7 +165,12 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { hearts: -2, wrath: -1 },
-          result: "三個人走進白花深處。海很平靜，甲板卻空出三個位置。",
+          effects: [
+            { type: "casualties", count: 2 },
+            { type: "recruit", crewId: "ianthe" },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
+          ],
+          result: "兩個人走進白花深處；一名以苦鹽救人的島上醫者，選擇登上你的船。",
         },
       },
     ],
@@ -149,6 +191,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s04",
           delta: { hearts: 1 },
+          flags: ["guestMercy"],
           result: "你的克制讓船員不安，卻也讓他們記得你仍是一位王。",
         },
       },
@@ -158,6 +201,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s04",
           delta: { wit: -1, wrath: 1 },
+          flags: ["demandedGuestRight"],
           result: "巨石封住洞口。你的禮法，換來一聲震耳的笑。",
         },
       },
@@ -167,6 +211,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s04",
           delta: { hearts: -1, wrath: 1 },
+          flags: ["plunderedCave"],
           result: "你們還沒走到洞口，日光已被一個巨大的影子遮住。",
         },
       },
@@ -177,10 +222,16 @@ const SCENES: Record<string, Scene> = {
     chapter: "第四歌｜無人",
     location: "封閉的洞穴",
     title: "一隻眼，一道門",
-    body: [
-      "巨石封門。獨眼巨人吞下兩名船員；酒、羊群與燒紅的木樁都在眼前。",
-      "蠻力不會替你開門。恐懼也不會。",
-    ],
+    body: (state) =>
+      state.flags.guestMercy && hasItem(state, "blackWine") && hasItem(state, "lotusSalt")
+        ? [
+            "巨石封門。獨眼巨人抓住兩名船員，卻在你留下的青銅杯前停了一瞬。",
+            "酒、苦鹽、羊群與燒紅的木樁都在眼前；也許出口不只一種。",
+          ]
+        : [
+            "巨石封門。獨眼巨人抓住兩名船員；酒、羊群與燒紅的木樁都在眼前。",
+            "蠻力不會替你開門。恐懼也不會。",
+          ],
     choices: [
       {
         label: "灌醉他，自稱「無人」",
@@ -188,6 +239,10 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s05",
           delta: { wit: 2, wrath: 1 },
+          effects: [
+            { type: "item", itemId: "blackWine", amount: -1 },
+            { type: "casualties", count: 2 },
+          ],
           result: "巨人咆哮是「無人」傷了他。洞外的同族轉身離去。",
         },
       },
@@ -200,6 +255,7 @@ const SCENES: Record<string, Scene> = {
           next: "s06",
           delta: { wit: 1, hearts: -1, wrath: -1 },
           flags: ["nameless"],
+          effects: [{ type: "item", itemId: "windBag", amount: 1 }],
           result: "繩索繃緊，巨石移開一掌寬。你們從怪物的怒火旁無聲滑過。",
         },
       },
@@ -209,7 +265,33 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s05",
           delta: { hearts: 1, wrath: 2 },
+          effects: [{ type: "casualties", count: 2 }],
           result: "巨人倒下時，大地也跟著震動。你贏得出口，也驚醒了海。",
+        },
+      },
+      {
+        label: "以苦鹽醒酒，邀波呂斐摩斯看見島外的海",
+        detail: "把怪物當成能作出選擇的人，賭一位敵人也能成為同伴。",
+        tag: "特殊招募",
+        visible: (state) =>
+          Boolean(state.flags.guestMercy) &&
+          !state.flags.plunderedCave &&
+          state.stats.hearts >= 4 &&
+          state.stats.wrath <= 2 &&
+          hasItem(state, "blackWine") &&
+          hasItem(state, "lotusSalt") &&
+          !hasCrew(state, "polyphemus"),
+        outcome: {
+          next: "s06",
+          delta: { wit: 1, hearts: 1, wrath: -1 },
+          flags: ["cyclopsCrew", "nameless"],
+          effects: [
+            { type: "item", itemId: "blackWine", amount: -1 },
+            { type: "item", itemId: "lotusSalt", amount: -1 },
+            { type: "recruit", crewId: "polyphemus" },
+            { type: "item", itemId: "windBag", amount: 1 },
+          ],
+          result: "苦鹽讓巨人從酒與怒火中醒來。他推開石門，也第一次主動踏上比洞穴更大的世界。",
         },
       },
     ],
@@ -231,6 +313,7 @@ const SCENES: Record<string, Scene> = {
           next: "s06",
           delta: { wit: 1, wrath: -1 },
           flags: ["nameless"],
+          effects: [{ type: "item", itemId: "windBag", amount: 1 }],
           result: "海只聽見槳聲。這一次，勝利不需要觀眾。",
         },
       },
@@ -241,6 +324,7 @@ const SCENES: Record<string, Scene> = {
           next: "s06",
           delta: { hearts: 1, wrath: 2 },
           flags: ["namedCurse"],
+          effects: [{ type: "item", itemId: "windBag", amount: 1 }],
           result: "你的名字越過浪頭。海神也聽見了。",
         },
       },
@@ -265,11 +349,13 @@ const SCENES: Record<string, Scene> = {
                 next: "s09",
                 delta: { wit: 1, hearts: 1 },
                 flags: ["trustedCrew"],
+                effects: [{ type: "item", itemId: "windBag", amount: -1 }],
                 result: "每雙手都守住袋口。晨光裡，船卻被未知的潮帶向另一座島。",
               }
             : {
                 next: "s07",
                 delta: { hearts: -1 },
+                effects: [{ type: "item", itemId: "windBag", amount: -1 }],
                 result: "真相來得太晚。船員把你的解釋聽成另一個命令。",
               },
       },
@@ -280,6 +366,7 @@ const SCENES: Record<string, Scene> = {
           next: "s07",
           delta: { wit: -1, hearts: -1 },
           flags: ["hidWind"],
+          effects: [{ type: "item", itemId: "windBag", amount: -1 }],
           result: "你睡著的那一刻，有人割開袋繩。家鄉的燈火開始後退。",
         },
       },
@@ -301,6 +388,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s08",
           delta: { hearts: 1 },
+          effects: [{ type: "item", itemId: "hermesCoin", amount: 1 }],
           result: "六雙手一起壓住船舵。怒罵沒有停止，船身先穩了下來。",
         },
       },
@@ -310,7 +398,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s08",
           delta: { hearts: -2, wrath: 1 },
-          result: "甲板安靜了。那不是服從的安靜。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "受刑的人倒在纜繩旁。甲板安靜了，那不是服從的安靜。",
         },
       },
       {
@@ -319,7 +408,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s08",
           delta: { wit: 1, hearts: -1 },
-          result: "你讀出風的縫隙。沒有人感謝你，卻都活著看見下一座岸。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "你讀出風的縫隙，卻無暇抓住被船身甩出舷外的手。沒有人感謝你。",
         },
       },
     ],
@@ -340,6 +430,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s09",
           delta: { wit: 1, hearts: -1 },
+          effects: [{ type: "casualties", count: 2 }],
           result: "斷繩像一次乾脆的背叛。你的船衝出港口，身後的聲音沒有追上。",
         },
       },
@@ -349,7 +440,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s09",
           delta: { hearts: 1, wrath: 1 },
-          result: "你讓船側撞出裂縫，也把十二個人從石影下帶走。",
+          effects: [{ type: "recruit", crewId: "ianthe" }],
+          result: "你讓船側撞出裂縫，也把最後一艘小艇帶出石影；其中一名醫者自此留在你的船上。",
         },
       },
       {
@@ -358,6 +450,10 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s09",
           delta: { wit: 1, wrath: 1 },
+          effects: [
+            { type: "item", itemId: "trojanEmber", amount: -1 },
+            { type: "item", itemId: "rations", amount: -1 },
+          ],
           result: "葡萄酒與油燃起黑煙。你們在嗆咳與碎石間逃出生天。",
         },
       },
@@ -381,6 +477,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s10",
           delta: { wit: 1, hearts: 1, wrath: -1 },
+          flags: ["circePact"],
+          effects: [{ type: "item", itemId: "molyRoot", amount: 1 }],
           result: "她飲下同一杯酒，解除法術。誓言比劍更快打開一條路。",
         },
       },
@@ -390,7 +488,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s10",
           delta: { hearts: 1, wrath: 1 },
-          result: "同伴恢復人形。喀耳刻沒有退後，只把你的名字記得更深。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "多數同伴恢復人形；一個人倒在劍與咒語相撞的地方。瑟西沒有退後，只把你的名字記得更深。",
         },
       },
       {
@@ -399,6 +498,10 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s10",
           delta: { hearts: -2, wrath: -1 },
+          effects: [
+            { type: "casualties", count: 1 },
+            { type: "item", itemId: "molyRoot", amount: 1 },
+          ],
           result: "你拿到一小瓶解藥。豬欄裡，有一雙眼睛仍認得你。",
         },
       },
@@ -420,6 +523,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s11",
           delta: { hearts: 1 },
+          effects: [{ type: "kill", crewIds: ["elpenor"] }],
           result: "沒有號角，沒有宴會。你們在月落前把船推回黑海。",
         },
       },
@@ -429,7 +533,33 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s11",
           delta: { wit: 1, hearts: -1 },
+          effects: [
+            { type: "kill", crewIds: ["elpenor"] },
+            { type: "item", itemId: "underworldChart", amount: 1 },
+          ],
           result: "喀耳刻在灰上畫出冥府入口。第四日，你沒有再找留下的理由。",
+        },
+      },
+      {
+        label: "邀瑟西以女巫航士的身分同行",
+        detail: "把和平誓約從島上帶到船上，讓曾經的敵人成為歸途的一部分。",
+        tag: "特殊招募",
+        visible: (state) =>
+          Boolean(state.flags.circePact) &&
+          hasItem(state, "molyRoot") &&
+          state.stats.hearts >= 4 &&
+          state.stats.wrath <= 3 &&
+          !hasCrew(state, "circe"),
+        outcome: {
+          next: "s11",
+          delta: { wit: 1, hearts: 1, wrath: -1 },
+          flags: ["circeCrew"],
+          effects: [
+            { type: "item", itemId: "molyRoot", amount: -1 },
+            { type: "recruit", crewId: "circe" },
+            { type: "item", itemId: "underworldChart", amount: 1 },
+          ],
+          result: "瑟西把酒杯留在岸上，帶著冥海航圖踏過舷板。船員讓出位置，也讓出一點成見。",
         },
       },
     ],
@@ -498,6 +628,7 @@ const SCENES: Record<string, Scene> = {
             : {
                 next: "s13",
                 delta: { hearts: -1, wrath: 1 },
+                effects: [{ type: "casualties", count: 1 }],
                 result: "有人割開一半繩索。船擦過白骨岸，你第一次害怕自己的聲音。",
               },
       },
@@ -519,7 +650,29 @@ const SCENES: Record<string, Scene> = {
           next: "s13",
           delta: { wit: 1, wrath: 1 },
           flags: ["tideMap"],
+          effects: [{ type: "item", itemId: "sirenScore", amount: 1 }],
           result: "歌聲的高低藏著暗礁與回流。你在瘋狂邊緣記下一條不存在於地圖的路。",
+        },
+      },
+      {
+        label: "讓瑟西與歌者立下不獵食船員的禁誓",
+        detail: "把最危險的聲音留在甲板上，也讓她第一次聽見別人的故事。",
+        tag: "特殊招募",
+        visible: (state) =>
+          hasCrew(state, "circe") &&
+          hasItem(state, "underworldChart") &&
+          state.stats.wit >= 5 &&
+          state.stats.hearts >= 4 &&
+          !hasCrew(state, "ligeia"),
+        outcome: {
+          next: "s13",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["sirenCrew"],
+          effects: [
+            { type: "recruit", crewId: "ligeia" },
+            { type: "item", itemId: "sirenScore", amount: 1 },
+          ],
+          result: "利姬亞收起致命的高音，把潮汐唱給舵手聽。白骨海峽第一次送走一位活著的賽蓮。",
         },
       },
     ],
@@ -528,20 +681,21 @@ const SCENES: Record<string, Scene> = {
     index: 13,
     chapter: "第十三歌｜海峽",
     location: "斯庫拉與卡律布狄斯之間",
-    title: "六條命，或一艘船",
+    title: "幾條命，或一艘船",
     body: [
       "左方是吞船漩渦，右方是六首海怪。這個選擇不會乾淨。",
       "所有人都在等你指向一種死法。",
     ],
     choices: [
       {
-        label: "靠近斯庫拉，接受六人的犧牲",
+        label: "靠近斯庫拉，接受同伴的犧牲",
         detail: "用確定的損失，避開全軍覆沒。",
         outcome: {
           next: "s14",
           delta: { hearts: -2, wrath: 1 },
           flags: ["choseScylla"],
-          result: "六聲呼喊從高處消失。船通過了，沒有人為活著歡呼。",
+          effects: [{ type: "casualties", count: 2 }],
+          result: "呼喊從高處消失。船通過了，沒有人為活著歡呼。",
         },
       },
       {
@@ -557,19 +711,32 @@ const SCENES: Record<string, Scene> = {
             : {
                 next: "s14",
                 delta: { hearts: -2, wrath: 2 },
+                effects: [{ type: "casualties", count: 2 }],
                 result: "船尾被黑水咬去一角。失蹤的人數，沒有人敢立刻清點。",
               },
       },
       {
         label: "沿歌聲揭露的第三道潮流航行",
         detail: "走一條連怪物也沒有看守的窄路。",
-        requires: (state) => Boolean(state.flags.tideMap) && state.stats.wit >= 5,
+        requires: (state) => hasItem(state, "sirenScore") && state.stats.wit >= 5,
         requirement: "需要潮圖與智謀 5",
         outcome: {
           next: "s14",
           delta: { wit: 1, wrath: -1 },
           flags: ["secretCurrent"],
           result: "浪在兩側立起高牆。船從牆縫滑過，像一支不敢出聲的箭。",
+        },
+      },
+      {
+        label: "讓波呂斐摩斯拉住主桅，從浪牆上方越過",
+        detail: "獨眼巨人把整艘船扛向一道連海怪都沒料到的航線。",
+        tag: "船員能力",
+        visible: (state) => hasCrew(state, "polyphemus"),
+        outcome: {
+          next: "s14",
+          delta: { hearts: 1, wrath: 1 },
+          flags: ["cyclopsPassage"],
+          result: "波呂斐摩斯以肩膀抵住斷裂的桅座。船越過浪峰時，怪物第一次救下人類。",
         },
       },
     ],
@@ -593,12 +760,17 @@ const SCENES: Record<string, Scene> = {
                 next: "s17",
                 delta: { hearts: 1, wrath: -1 },
                 flags: ["fleetHome"],
+                effects: [{ type: "item", itemId: "rations", amount: -1 }],
                 result: "雨停時，牛群仍完整。更不可思議的是，你的船團也仍完整。",
               }
             : {
                 next: "s15",
                 delta: { hearts: -1, wrath: 2 },
-                result: "禁令在夜裡被打破。你醒來時，祭火已經點燃。",
+                effects: [
+                  { type: "item", itemId: "rations", amount: -1 },
+                  { type: "casualties", count: 1 },
+                ],
+                result: "禁令在夜裡被打破。你醒來時，一名飢餓過度的水手已不再呼吸，祭火也已點燃。",
               },
       },
       {
@@ -620,6 +792,7 @@ const SCENES: Record<string, Scene> = {
           next: "s17",
           delta: { wit: 1, wrath: -1 },
           flags: ["fleetHome"],
+          effects: [{ type: "item", itemId: "goldenNet", amount: 1 }],
           result: "帆布接住淡水，退潮留下銀魚。你用耐心從神話裡找到一條人的路。",
         },
       },
@@ -644,11 +817,16 @@ const SCENES: Record<string, Scene> = {
                 next: "s17",
                 delta: { hearts: 1 },
                 flags: ["fleetHome"],
+                effects: [{ type: "clearCargo" }],
                 result: "最後一只寶箱沉入海底。最後一名水手被拉上木筏。",
               }
             : {
                 next: "s16",
                 delta: { hearts: 1 },
+                effects: [
+                  { type: "clearCargo" },
+                  { type: "casualties", count: 99 },
+                ],
                 result: "你抓住許多手，仍有更多手滑進黑水。醒來時，只剩陌生的沙。",
               },
       },
@@ -658,6 +836,10 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s16",
           delta: { wit: 1, hearts: -2 },
+          effects: [
+            { type: "clearCargo" },
+            { type: "casualties", count: 99 },
+          ],
           result: "你把自己綁在斷桅上。海在四周合攏，沒有第二道呼吸聲。",
         },
       },
@@ -669,11 +851,19 @@ const SCENES: Record<string, Scene> = {
             ? {
                 next: "e4",
                 delta: { wrath: 1 },
+                effects: [
+                  { type: "clearCargo" },
+                  { type: "casualties", count: 99 },
+                ],
                 result: "海接受了你的挑戰。",
               }
             : {
                 next: "s16",
                 delta: { wrath: 1 },
+                effects: [
+                  { type: "clearCargo" },
+                  { type: "casualties", count: 99 },
+                ],
                 result: "雷霆擦過你落下。海神暫時把債留到下一次浪頭。",
               },
       },
@@ -713,6 +903,7 @@ const SCENES: Record<string, Scene> = {
           next: "s17",
           delta: { hearts: 1, wrath: 1 },
           flags: ["namesOnMast"],
+          effects: [{ type: "item", itemId: "namesMast", amount: 1 }],
           result: "刻痕排滿木頭。風終於升起，像有人在遠處讀出那些名字。",
         },
       },
@@ -741,6 +932,7 @@ const SCENES: Record<string, Scene> = {
           next: "s18",
           delta: { hearts: 1, wrath: -1 },
           flags: ["truthful"],
+          effects: [{ type: "item", itemId: "phaeacianSeal", amount: 1 }],
           result: "火堆旁沒有人歡呼。天亮時，他們仍把最快的船交給你。",
         },
       },
@@ -751,7 +943,8 @@ const SCENES: Record<string, Scene> = {
           next: "s18",
           delta: { wit: 1, hearts: -1 },
           flags: ["perfectLegend"],
-          result: "孩子們睜大眼睛，大人們點頭。只有火焰知道你省略了誰。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "孩子們睜大眼睛，大人們點頭；一名傷重的水手在你講到勝利時停止呼吸。只有火焰知道你省略了誰。",
         },
       },
       {
@@ -761,7 +954,27 @@ const SCENES: Record<string, Scene> = {
           next: "s18",
           delta: { hearts: 1 },
           flags: ["namedDead"],
+          effects: [{ type: "item", itemId: "namesMast", amount: 1 }],
           result: "名字一個接一個落進夜裡。最後一個讀完時，船主站起身去備帆。",
+        },
+      },
+      {
+        label: "把返鄉船舵交給遞來船槳的領航員",
+        detail: "讓一位陌生人把你的故事變成共同的航線。",
+        tag: "特殊招募",
+        visible: (state) =>
+          (Boolean(state.flags.fleetHome) || hasItem(state, "namesMast")) &&
+          state.stats.hearts >= 5 &&
+          !hasCrew(state, "nausithous"),
+        outcome: {
+          next: "s18",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["phaeacianCrew"],
+          effects: [
+            { type: "recruit", crewId: "nausithous" },
+            { type: "item", itemId: "phaeacianSeal", amount: 1 },
+          ],
+          result: "瑙西托奧斯沒有要求你交出船長的位置，只要求分擔下一次夜航。返鄉船多了一雙讀風的眼睛。",
         },
       },
     ],
@@ -843,6 +1056,7 @@ const SCENES: Record<string, Scene> = {
           next: "s21",
           delta: { hearts: 1, wrath: -1 },
           flags: ["wifeKnows"],
+          effects: [{ type: "item", itemId: "oliveRing", amount: 1 }],
           result: "帷幕沒有掀開。片刻後，門外多了兩名忠誠的守衛。",
         },
       },
@@ -884,7 +1098,8 @@ const SCENES: Record<string, Scene> = {
           next: "s22",
           delta: { hearts: 1, wrath: 1 },
           flags: ["nightRaid"],
-          result: "火把一支支亮起。你熟悉這種光，也知道它照不見戰爭之後。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "火把一支支亮起，一個熟悉的名字倒在第一輪箭雨裡。你知道這種光照不見戰爭之後。",
         },
       },
     ],
@@ -946,7 +1161,8 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s23",
           delta: { hearts: 1, wrath: 1 },
-          result: "首領倒下後，他的同伴放下武器。不是敬畏你，是害怕下一個名字。",
+          effects: [{ type: "casualties", count: 1 }],
+          result: "首領倒下時，你的一名水手也倒在廣場。其餘人放下武器，不是敬畏你，是害怕下一個名字。",
         },
       },
       {
@@ -966,7 +1182,8 @@ const SCENES: Record<string, Scene> = {
           next: "s23",
           delta: { wit: 1, wrath: 2 },
           flags: ["stormedGate"],
-          result: "木門在日出前裂開。你聞到與特洛伊相同的煙。",
+          effects: [{ type: "casualties", count: 2 }],
+          result: "木門在日出前裂開，兩個熟悉的名字留在門外。你聞到與特洛伊相同的煙。",
         },
       },
     ],
@@ -996,6 +1213,7 @@ const SCENES: Record<string, Scene> = {
         outcome: (state) => {
           if (
             state.flags.fleetHome &&
+            aboardCrew(state).length >= 3 &&
             state.stats.wit >= 5 &&
             state.stats.hearts >= 5 &&
             state.stats.wrath <= 3
@@ -1109,6 +1327,84 @@ const STAT_META: Record<
   wrath: { label: "神怒", short: "怒", hint: "越高，海上的代價越沉重" },
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeGameState(value: unknown): GameState {
+  const initial = createInitialState();
+  if (!isRecord(value)) return initial;
+
+  const fleet = normalizeFleetState(value);
+  const statsSource = isRecord(value.stats) ? value.stats : {};
+  const flagsSource = isRecord(value.flags) ? value.flags : {};
+  const flags = Object.fromEntries(
+    Object.entries(flagsSource).filter(([, enabled]) => enabled === true),
+  );
+  const cargo = { ...fleet.cargo };
+  if (flags.tideMap && !cargo.sirenScore) cargo.sirenScore = 1;
+
+  const history = Array.isArray(value.history)
+    ? value.history
+        .filter(
+          (entry): entry is { scene: string; choice: string } =>
+            isRecord(entry) &&
+            typeof entry.scene === "string" &&
+            typeof entry.choice === "string",
+        )
+        .slice(-30)
+    : [];
+
+  const eventTypes = new Set([
+    "crew-joined",
+    "crew-lost",
+    "item-in",
+    "item-out",
+    "cargo-full",
+  ]);
+  const lastFleetEvents = Array.isArray(value.lastFleetEvents)
+    ? value.lastFleetEvents
+        .filter(
+          (event): event is FleetEvent =>
+            isRecord(event) &&
+            typeof event.type === "string" &&
+            eventTypes.has(event.type) &&
+            typeof event.text === "string",
+        )
+        .slice(-8)
+    : [];
+
+  return {
+    version: 2,
+    started: value.started === true,
+    sceneId:
+      typeof value.sceneId === "string" && SCENES[value.sceneId]
+        ? value.sceneId
+        : initial.sceneId,
+    stats: clampStats({
+      wit: typeof statsSource.wit === "number" ? statsSource.wit : initial.stats.wit,
+      hearts:
+        typeof statsSource.hearts === "number"
+          ? statsSource.hearts
+          : initial.stats.hearts,
+      wrath:
+        typeof statsSource.wrath === "number"
+          ? statsSource.wrath
+          : initial.stats.wrath,
+    }),
+    flags,
+    crew: fleet.crew,
+    cargo,
+    history,
+    lastResult: typeof value.lastResult === "string" ? value.lastResult : "",
+    lastFleetEvents,
+    choicesMade:
+      typeof value.choicesMade === "number"
+        ? Math.max(0, Math.floor(value.choicesMade))
+        : 0,
+  };
+}
+
 function clampStats(stats: Stats): Stats {
   return {
     wit: Math.max(0, Math.min(6, stats.wit)),
@@ -1123,33 +1419,28 @@ function resolveOutcome(choice: Choice, state: GameState): Outcome {
     : choice.outcome;
 }
 
-function describeDelta(delta?: Partial<Stats>) {
-  if (!delta) return [];
-  return (Object.entries(delta) as Array<[StatKey, number]>)
-    .filter(([, value]) => value !== 0)
-    .map(([key, value]) => ({
-      key,
-      text: STAT_META[key].label + " " + (value > 0 ? "+" : "") + value,
-      positive: key === "wrath" ? value < 0 : value > 0,
-    }));
-}
-
 export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
-  const [state, setState] = useState<GameState>(INITIAL_STATE);
+  const [state, setState] = useState<GameState>(createInitialState);
   const [hydrated, setHydrated] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
+  const [manifestOpen, setManifestOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
       try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
+        const saved =
+          window.localStorage.getItem(STORAGE_KEY) ??
+          window.localStorage.getItem(LEGACY_STORAGE_KEY);
         if (saved) {
-          const parsed = JSON.parse(saved) as GameState;
-          if (parsed.sceneId && SCENES[parsed.sceneId]) setState(parsed);
+          const parsed = normalizeGameState(JSON.parse(saved));
+          setState(parsed);
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
         }
       } catch {
         window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
       } finally {
         setHydrated(true);
       }
@@ -1170,45 +1461,69 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const scene = SCENES[state.sceneId];
   const body =
     typeof scene.body === "function" ? scene.body(state) : scene.body;
+  const visibleChoices = scene.choices.filter(
+    (choice) => !choice.visible || choice.visible(state),
+  );
+  const crewAboard = aboardCrew(state);
+  const fallenCrew = (Object.keys(CREW_CATALOG) as CrewId[]).filter(
+    (crewId) => state.crew[crewId] === "dead",
+  );
+  const cargoEntries = (Object.keys(CARGO_CATALOG) as ItemId[]).filter(
+    (itemId) => (state.cargo[itemId] ?? 0) > 0,
+  );
+  const cargoSlots = occupiedCargoSlots(state);
   const progress = Math.min(100, Math.round((scene.index / 23) * 100));
   const heroSrc = assetBase + "/images/odyssey-hero.png";
 
   function beginVoyage() {
-    setState({ ...INITIAL_STATE, started: true });
+    setState({ ...createInitialState(), started: true });
   }
 
   function restartVoyage() {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     setShareStatus("分享結局");
-    setState(INITIAL_STATE);
+    setManifestOpen(false);
+    setState(createInitialState());
   }
 
   function choose(choice: Choice) {
-    if (choice.requires && !choice.requires(state)) return;
+    const expectedSceneId = state.sceneId;
+    setManifestOpen(false);
+    setState((current) => {
+      if (current.sceneId !== expectedSceneId) return current;
+      if (choice.requires && !choice.requires(current)) return current;
+      if (choice.visible && !choice.visible(current)) return current;
 
-    const outcome = resolveOutcome(choice, state);
-    const delta = outcome.delta ?? {};
-    const nextStats = clampStats({
-      wit: state.stats.wit + (delta.wit ?? 0),
-      hearts: state.stats.hearts + (delta.hearts ?? 0),
-      wrath: state.stats.wrath + (delta.wrath ?? 0),
-    });
-    const nextFlags = { ...state.flags };
-    outcome.flags?.forEach((flag) => {
-      nextFlags[flag] = true;
-    });
+      const currentScene = SCENES[current.sceneId];
+      const outcome = resolveOutcome(choice, current);
+      const delta = outcome.delta ?? {};
+      const nextStats = clampStats({
+        wit: current.stats.wit + (delta.wit ?? 0),
+        hearts: current.stats.hearts + (delta.hearts ?? 0),
+        wrath: current.stats.wrath + (delta.wrath ?? 0),
+      });
+      const nextFlags = { ...current.flags };
+      outcome.flags?.forEach((flag) => {
+        nextFlags[flag] = true;
+      });
+      const fleet = applyFleetEffects(current, outcome.effects);
 
-    setState({
-      ...state,
-      sceneId: outcome.next,
-      stats: nextStats,
-      flags: nextFlags,
-      history: [
-        ...state.history,
-        { scene: scene.title, choice: choice.label },
-      ],
-      lastResult: outcome.result,
-      choicesMade: state.choicesMade + 1,
+      return {
+        ...current,
+        sceneId: outcome.next,
+        stats: nextStats,
+        flags: nextFlags,
+        crew: fleet.crew,
+        cargo: fleet.cargo,
+        history: [
+          ...current.history,
+          { scene: currentScene.title, choice: choice.label },
+        ],
+        lastResult: outcome.result,
+        lastFleetEvents: fleet.events.slice(-8),
+        choicesMade: current.choicesMade + 1,
+      };
     });
   }
 
@@ -1266,11 +1581,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 <span aria-hidden="true">→</span>
               </button>
               <div className="game-facts" aria-label="遊戲資訊">
-                <span>約 15 分鐘</span>
+                <span>船員會死傷</span>
                 <i aria-hidden="true" />
-                <span>5 種結局</span>
+                <span>特殊招募</span>
                 <i aria-hidden="true" />
-                <span>自動保存</span>
+                <span>貨艙物件</span>
               </div>
             </div>
           </div>
@@ -1296,45 +1611,171 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </span>
               <span>{Math.min(scene.index, 23).toString().padStart(2, "0")} / 23</span>
             </div>
-            <button className="text-button" type="button" onClick={restartVoyage}>
-              重新啟航
-            </button>
+            <div className="voyage__tools">
+              <button
+                className="manifest-toggle"
+                type="button"
+                aria-controls="ship-manifest"
+                aria-expanded={manifestOpen}
+                onClick={() => setManifestOpen((open) => !open)}
+              >
+                船況 {crewAboard.length} · {cargoSlots}/{CARGO_CAPACITY}
+              </button>
+              <button className="text-button" type="button" onClick={restartVoyage}>
+                重新啟航
+              </button>
+            </div>
           </header>
 
-          <aside className="stats" aria-label="旅程狀態">
-            {(Object.keys(STAT_META) as StatKey[]).map((key) => {
-              const meta = STAT_META[key];
-              const value = state.stats[key];
-              return (
-                <div className="stat" data-stat={key} key={key} title={meta.hint}>
-                  <div className="stat__topline">
-                    <span className="stat__sigil" aria-hidden="true">{meta.short}</span>
-                    <span>{meta.label}</span>
-                    <strong>{value}</strong>
-                  </div>
-                  <span className="stat__track" aria-hidden="true">
-                    <i style={{ width: (value / 6) * 100 + "%" }} />
-                  </span>
-                </div>
-              );
-            })}
-          </aside>
+          <aside
+            className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
+            id="ship-manifest"
+            aria-label="黑帆號船舶介面"
+          >
+            <header className="manifest__header">
+              <div>
+                <p>ITHACA · FLAGSHIP</p>
+                <h2>黑帆號</h2>
+              </div>
+              <button
+                className="manifest-close"
+                type="button"
+                aria-label="關閉船況"
+                onClick={() => setManifestOpen(false)}
+              >
+                ×
+              </button>
+            </header>
 
-          <aside className="wake-log" aria-label="最近的選擇">
-            <span>航跡</span>
-            {state.history.slice(-3).map((entry, index) => (
-              <p key={entry.scene + index}>
-                <b>{entry.scene}</b>
-                {entry.choice}
-              </p>
-            ))}
+            <div className="ship-figure" aria-hidden="true">
+              <span className="ship-figure__mast" />
+              <span className="ship-figure__sail" />
+              <span className="ship-figure__hull" />
+              <span className="ship-figure__wake" />
+            </div>
+
+            <div className="stats" aria-label="旅程狀態">
+              {(Object.keys(STAT_META) as StatKey[]).map((key) => {
+                const meta = STAT_META[key];
+                const value = state.stats[key];
+                return (
+                  <div className="stat" data-stat={key} key={key} title={meta.hint}>
+                    <div className="stat__topline">
+                      <span className="stat__sigil" aria-hidden="true">{meta.short}</span>
+                      <span>{meta.label}</span>
+                      <strong>{value}</strong>
+                    </div>
+                    <span className="stat__track" aria-hidden="true">
+                      <i style={{ width: (value / 6) * 100 + "%" }} />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <section className="manifest-section crew-quarters" aria-labelledby="crew-title">
+              <div className="manifest-section__title">
+                <div>
+                  <span>CREW QUARTERS</span>
+                  <h3 id="crew-title">船員區</h3>
+                </div>
+                <strong>{crewAboard.length + 1} 人</strong>
+              </div>
+              <div className="crew-list">
+                <article className="crew-card crew-card--captain">
+                  <span className="crew-card__sigil">王</span>
+                  <div>
+                    <strong>奧德修斯</strong>
+                    <small>船長 · 伊薩卡之王</small>
+                  </div>
+                  <i>船長</i>
+                </article>
+                {crewAboard.map((crewId) => {
+                  const crew = CREW_CATALOG[crewId];
+                  return (
+                    <article className="crew-card" data-kind={crew.kind} key={crewId} title={crew.trait}>
+                      <span className="crew-card__sigil">{crew.sigil}</span>
+                      <div>
+                        <strong>{crew.name}</strong>
+                        <small>{crew.role} · {crew.origin}</small>
+                      </div>
+                      {crew.kind === "mythic" && <i>神話</i>}
+                    </article>
+                  );
+                })}
+              </div>
+              {fallenCrew.length > 0 && (
+                <div className="fallen-strip">
+                  <span>未歸者</span>
+                  <p>{fallenCrew.map((crewId) => CREW_CATALOG[crewId].name).join(" · ")}</p>
+                </div>
+              )}
+            </section>
+
+            <section className="manifest-section cargo-hold" aria-labelledby="cargo-title">
+              <div className="manifest-section__title">
+                <div>
+                  <span>CARGO HOLD</span>
+                  <h3 id="cargo-title">貨艙區</h3>
+                </div>
+                <strong>{cargoSlots} / {CARGO_CAPACITY}</strong>
+              </div>
+              <div className="cargo-grid">
+                {cargoEntries.map((itemId) => {
+                  const item = CARGO_CATALOG[itemId];
+                  const amount = state.cargo[itemId] ?? 0;
+                  return (
+                    <article className="cargo-slot" key={itemId} title={item.description}>
+                      <span>{item.sigil}</span>
+                      <div>
+                        <strong>{item.name}</strong>
+                        <small>{item.kind}</small>
+                      </div>
+                      {amount > 1 && <i>×{amount}</i>}
+                    </article>
+                  );
+                })}
+                {Array.from({ length: CARGO_CAPACITY - cargoSlots }, (_, index) => (
+                  <article className="cargo-slot cargo-slot--empty" key={"empty-" + index} aria-label="空貨位">
+                    <span>＋</span>
+                    <small>空貨位</small>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <div className="wake-log" aria-label="最近的選擇">
+              <span>航跡</span>
+              {state.history.length === 0 && <p>第一道槳痕尚未落下。</p>}
+              {state.history.slice(-3).map((entry, index) => (
+                <p key={entry.scene + index}>
+                  <b>{entry.scene}</b>
+                  {entry.choice}
+                </p>
+              ))}
+            </div>
           </aside>
+          <button
+            className={"manifest-scrim" + (manifestOpen ? " is-open" : "")}
+            type="button"
+            aria-label="關閉船況"
+            onClick={() => setManifestOpen(false)}
+          />
 
           <article className={"story-card" + (scene.ending ? " story-card--ending" : "")}>
             {state.lastResult && (
               <div className="consequence" aria-live="polite">
                 <span>你的選擇留下了漣漪</span>
                 <p>{state.lastResult}</p>
+                {state.lastFleetEvents.length > 0 && (
+                  <div className="fleet-events" aria-label="船隊變化">
+                    {state.lastFleetEvents.map((event, index) => (
+                      <em data-event={event.type} key={event.type + event.text + index}>
+                        {event.text}
+                      </em>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1363,10 +1804,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             ) : (
               <div className="choices" aria-label="選擇下一步">
                 <p className="choices__prompt">你要怎麼做？</p>
-                {scene.choices.map((choice, index) => {
+                {visibleChoices.map((choice, index) => {
                   const locked = Boolean(choice.requires && !choice.requires(state));
-                  const preview = resolveOutcome(choice, state);
-                  const deltas = describeDelta(preview.delta);
                   return (
                     <button
                       className="choice"
@@ -1377,17 +1816,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     >
                       <span className="choice__number">{(index + 1).toString().padStart(2, "0")}</span>
                       <span className="choice__copy">
+                        {choice.tag && <em className="choice__tag">{choice.tag}</em>}
                         <strong>{choice.label}</strong>
                         <small>{locked ? choice.requirement : choice.detail}</small>
-                        {!locked && deltas.length > 0 && (
-                          <span className="choice__deltas" aria-label="數值影響">
-                            {deltas.map((delta) => (
-                              <em className={delta.positive ? "is-positive" : "is-negative"} key={delta.key}>
-                                {delta.text}
-                              </em>
-                            ))}
-                          </span>
-                        )}
                       </span>
                       <span className="choice__arrow" aria-hidden="true">{locked ? "鎖" : "→"}</span>
                     </button>

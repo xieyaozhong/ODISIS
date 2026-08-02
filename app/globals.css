@@ -335,55 +335,187 @@ h1:focus-visible {
   color: var(--paper);
 }
 
-.stats {
+.voyage__tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.manifest-toggle,
+.manifest-close,
+.manifest-scrim {
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+}
+
+.manifest-toggle,
+.manifest-close {
+  cursor: pointer;
+}
+
+.manifest-toggle {
+  display: none;
+  padding: 8px 10px;
+  border: 1px solid rgba(225, 182, 117, 0.35);
+  color: var(--bronze-bright);
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+}
+
+.manifest-scrim {
+  display: none;
+}
+
+.ship-manifest {
   position: absolute;
-  top: 122px;
+  top: 102px;
+  bottom: 32px;
   left: 32px;
+  z-index: 3;
+  width: 300px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid rgba(238, 232, 219, 0.16);
+  background:
+    linear-gradient(165deg, rgba(22, 29, 34, 0.88), rgba(6, 9, 12, 0.95)),
+    var(--panel);
+  box-shadow: 0 26px 72px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(20px) saturate(0.85);
+  scrollbar-color: rgba(191, 140, 84, 0.5) transparent;
+}
+
+.manifest__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 18px 0;
+}
+
+.manifest__header p,
+.manifest__header h2 {
+  margin: 0;
+}
+
+.manifest__header p {
+  color: rgba(238, 232, 219, 0.4);
+  font-size: 0.5rem;
+  letter-spacing: 0.18em;
+}
+
+.manifest__header h2 {
+  margin-top: 4px;
+  color: var(--paper);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1.22rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.manifest-close {
+  display: none;
+  width: 34px;
+  height: 34px;
+  color: rgba(238, 232, 219, 0.72);
+  font-size: 1.3rem;
+}
+
+.ship-figure {
+  position: relative;
+  height: 86px;
+  margin: 4px 18px 7px;
+  overflow: hidden;
+}
+
+.ship-figure__mast {
+  position: absolute;
+  top: 7px;
+  right: 47%;
+  bottom: 18px;
+  width: 1px;
+  background: rgba(225, 182, 117, 0.72);
+}
+
+.ship-figure__sail {
+  position: absolute;
+  top: 11px;
+  right: calc(47% + 4px);
+  width: 74px;
+  height: 47px;
+  border: 1px solid rgba(238, 232, 219, 0.2);
+  border-radius: 75% 2% 58% 12%;
+  background: linear-gradient(145deg, rgba(238, 232, 219, 0.2), rgba(191, 140, 84, 0.03));
+  clip-path: polygon(100% 0, 100% 100%, 0 73%);
+}
+
+.ship-figure__hull {
+  position: absolute;
+  right: 13%;
+  bottom: 13px;
+  left: 12%;
+  height: 25px;
+  border-top: 1px solid rgba(225, 182, 117, 0.72);
+  border-radius: 5% 8% 48% 50%;
+  background: linear-gradient(180deg, rgba(191, 140, 84, 0.34), rgba(44, 28, 17, 0.7));
+  clip-path: polygon(0 0, 100% 0, 84% 100%, 18% 92%);
+}
+
+.ship-figure__wake {
+  position: absolute;
+  right: 4%;
+  bottom: 3px;
+  left: 4%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(140, 165, 160, 0.62), transparent);
+  box-shadow: 0 5px 0 rgba(140, 165, 160, 0.16);
+}
+
+.stats {
   display: grid;
-  width: 250px;
-  gap: 15px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding: 0 14px 14px;
 }
 
 .stat {
-  padding: 13px 14px 12px;
+  padding: 9px 7px 8px;
   border: 1px solid rgba(238, 232, 219, 0.12);
-  background: rgba(5, 8, 11, 0.46);
-  backdrop-filter: blur(10px);
+  background: rgba(5, 8, 11, 0.36);
 }
 
 .stat__topline {
   display: grid;
-  grid-template-columns: 22px 1fr auto;
+  grid-template-columns: 18px 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   color: rgba(238, 232, 219, 0.68);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
 }
 
 .stat__topline strong {
   color: var(--paper);
   font-family: Georgia, serif;
-  font-size: 1rem;
+  font-size: 0.82rem;
   font-weight: 400;
 }
 
 .stat__sigil {
   display: grid;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   place-items: center;
   border: 1px solid rgba(191, 140, 84, 0.52);
   border-radius: 50%;
   color: var(--bronze-bright);
   font-family: "Noto Serif TC", "Songti TC", serif;
-  font-size: 0.62rem;
+  font-size: 0.5rem;
 }
 
 .stat__track {
   display: block;
   height: 2px;
-  margin-top: 10px;
+  margin-top: 7px;
   overflow: hidden;
   background: rgba(238, 232, 219, 0.1);
 }
@@ -403,13 +535,220 @@ h1:focus-visible {
   background: var(--danger);
 }
 
-.wake-log {
+.manifest-section {
+  padding: 16px 14px;
+  border-top: 1px solid rgba(238, 232, 219, 0.1);
+}
+
+.manifest-section__title {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 11px;
+}
+
+.manifest-section__title span,
+.manifest-section__title h3,
+.manifest-section__title strong {
+  margin: 0;
+}
+
+.manifest-section__title span {
+  color: rgba(238, 232, 219, 0.36);
+  font-size: 0.46rem;
+  letter-spacing: 0.16em;
+}
+
+.manifest-section__title h3 {
+  margin-top: 2px;
+  color: var(--paper);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.83rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.manifest-section__title strong {
+  color: var(--bronze-bright);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.crew-list {
+  display: grid;
+  gap: 5px;
+}
+
+.crew-card {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(238, 232, 219, 0.09);
+  background: rgba(238, 232, 219, 0.025);
+}
+
+.crew-card--captain {
+  border-color: rgba(225, 182, 117, 0.26);
+  background: rgba(225, 182, 117, 0.055);
+}
+
+.crew-card[data-kind="mythic"] {
+  border-color: rgba(138, 167, 174, 0.34);
+  background: rgba(92, 130, 139, 0.08);
+}
+
+.crew-card__sigil {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid rgba(191, 140, 84, 0.42);
+  border-radius: 50%;
+  color: var(--bronze-bright);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.64rem;
+}
+
+.crew-card div {
+  min-width: 0;
+}
+
+.crew-card strong,
+.crew-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crew-card strong {
+  color: rgba(238, 232, 219, 0.88);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.crew-card small {
+  margin-top: 2px;
+  color: rgba(238, 232, 219, 0.38);
+  font-size: 0.52rem;
+}
+
+.crew-card i {
+  padding: 2px 4px;
+  border: 1px solid rgba(225, 182, 117, 0.22);
+  color: rgba(225, 182, 117, 0.72);
+  font-size: 0.45rem;
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+
+.fallen-strip {
+  margin-top: 9px;
+  padding: 8px 9px;
+  border-left: 1px solid rgba(181, 93, 77, 0.55);
+  background: rgba(181, 93, 77, 0.06);
+}
+
+.fallen-strip span {
+  color: rgba(207, 140, 128, 0.9);
+  font-size: 0.48rem;
+  letter-spacing: 0.13em;
+}
+
+.fallen-strip p {
+  margin: 4px 0 0;
+  color: rgba(238, 232, 219, 0.48);
+  font-size: 0.52rem;
+  line-height: 1.5;
+}
+
+.cargo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cargo-slot {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 46px;
+  grid-template-columns: 25px 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid rgba(225, 182, 117, 0.19);
+  background: rgba(225, 182, 117, 0.04);
+}
+
+.cargo-slot > span {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid rgba(140, 165, 160, 0.34);
+  color: #aec3be;
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.6rem;
+}
+
+.cargo-slot div {
+  min-width: 0;
+}
+
+.cargo-slot strong,
+.cargo-slot small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cargo-slot strong {
+  color: rgba(238, 232, 219, 0.76);
+  font-size: 0.54rem;
+  font-weight: 600;
+}
+
+.cargo-slot small {
+  margin-top: 2px;
+  color: rgba(238, 232, 219, 0.33);
+  font-size: 0.47rem;
+}
+
+.cargo-slot > i {
   position: absolute;
-  bottom: 52px;
-  left: 32px;
-  width: 270px;
-  padding-left: 14px;
-  border-left: 1px solid rgba(191, 140, 84, 0.5);
+  top: 3px;
+  right: 4px;
+  color: var(--bronze-bright);
+  font-size: 0.47rem;
+  font-style: normal;
+}
+
+.cargo-slot--empty {
+  grid-template-columns: 21px 1fr;
+  border-style: dashed;
+  border-color: rgba(238, 232, 219, 0.09);
+  background: transparent;
+}
+
+.cargo-slot--empty > span {
+  width: 20px;
+  height: 20px;
+  border-color: rgba(238, 232, 219, 0.1);
+  color: rgba(238, 232, 219, 0.18);
+}
+
+.wake-log {
+  margin: 0 14px 16px;
+  padding: 14px 0 0 10px;
+  border-top: 1px solid rgba(238, 232, 219, 0.09);
+  border-left: 1px solid rgba(191, 140, 84, 0.45);
 }
 
 .wake-log > span {
@@ -475,6 +814,33 @@ h1:focus-visible {
   font-family: "Noto Serif TC", "Songti TC", serif;
   font-size: 0.78rem;
   line-height: 1.6;
+}
+
+.fleet-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.fleet-events em {
+  padding: 4px 7px;
+  border: 1px solid rgba(140, 165, 160, 0.3);
+  color: #aec3be;
+  font-size: 0.55rem;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+.fleet-events em[data-event="crew-lost"],
+.fleet-events em[data-event="item-out"] {
+  border-color: rgba(181, 93, 77, 0.28);
+  color: #cf8c80;
+}
+
+.fleet-events em[data-event="cargo-full"] {
+  border-color: rgba(225, 182, 117, 0.36);
+  color: var(--bronze-bright);
 }
 
 .story-card__heading,
@@ -587,6 +953,17 @@ h1:focus-visible {
   display: block;
 }
 
+.choice__tag {
+  display: inline-block;
+  margin-bottom: 5px;
+  padding: 2px 5px;
+  border: 1px solid rgba(140, 165, 160, 0.34);
+  color: #aec3be;
+  font-size: 0.51rem;
+  font-style: normal;
+  letter-spacing: 0.1em;
+}
+
 .choice__copy strong {
   color: rgba(238, 232, 219, 0.95);
   font-size: 0.85rem;
@@ -601,32 +978,6 @@ h1:focus-visible {
   font-family: "Noto Serif TC", "Songti TC", serif;
   font-size: 0.69rem;
   line-height: 1.5;
-}
-
-.choice__deltas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 7px;
-}
-
-.choice__deltas em {
-  padding: 3px 6px;
-  border: 1px solid rgba(238, 232, 219, 0.12);
-  color: rgba(238, 232, 219, 0.58);
-  font-size: 0.56rem;
-  font-style: normal;
-  letter-spacing: 0.06em;
-}
-
-.choice__deltas em.is-positive {
-  border-color: rgba(140, 165, 160, 0.32);
-  color: #aec3be;
-}
-
-.choice__deltas em.is-negative {
-  border-color: rgba(181, 93, 77, 0.3);
-  color: #cf8c80;
 }
 
 .choice__arrow {
@@ -709,15 +1060,14 @@ h1:focus-visible {
     height: 72px;
   }
 
-  .stats {
+  .ship-manifest {
     position: relative;
     top: auto;
+    bottom: auto;
     left: auto;
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin: 16px 0;
+    width: min(680px, 100%);
+    max-height: 440px;
+    margin: 16px auto;
   }
 
   .story-card {
@@ -727,11 +1077,8 @@ h1:focus-visible {
     bottom: auto;
     width: min(680px, 100%);
     min-height: calc(100svh - 126px);
+    margin-right: auto;
     margin-left: auto;
-  }
-
-  .wake-log {
-    display: none;
   }
 
   .voyage__credit {
@@ -816,6 +1163,11 @@ h1:focus-visible {
     padding: 0 16px;
   }
 
+  .manifest-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
   .voyage__header .wordmark {
     font-size: 0;
   }
@@ -842,32 +1194,51 @@ h1:focus-visible {
     font-size: 0.58rem;
   }
 
-  .stats {
-    gap: 5px;
-    margin: 10px 10px;
-    width: calc(100% - 20px);
+  .voyage__tools .text-button {
+    display: none;
   }
 
-  .stat {
-    padding: 9px 8px 8px;
+  .ship-manifest {
+    position: fixed;
+    top: 64px;
+    bottom: 0;
+    left: 0;
+    z-index: 15;
+    width: min(92vw, 360px);
+    max-height: none;
+    margin: 0;
+    transform: translateX(-105%);
+    transition: transform 240ms ease;
   }
 
-  .stat__topline {
-    grid-template-columns: 18px 1fr auto;
-    gap: 5px;
-    font-size: 0.58rem;
-    letter-spacing: 0.05em;
+  .ship-manifest.is-open {
+    transform: translateX(0);
   }
 
-  .stat__sigil {
-    width: 17px;
-    height: 17px;
-    font-size: 0.52rem;
+  .manifest-close {
+    display: grid;
+    place-items: center;
+  }
+
+  .manifest-scrim {
+    position: fixed;
+    inset: 64px 0 0;
+    z-index: 14;
+    display: block;
+    pointer-events: none;
+    background: rgba(2, 4, 6, 0.68);
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+
+  .manifest-scrim.is-open {
+    pointer-events: auto;
+    opacity: 1;
   }
 
   .story-card {
     width: 100%;
-    min-height: calc(100svh - 130px);
+    min-height: calc(100svh - 64px);
     border-right: 0;
     border-bottom: 0;
     border-left: 0;
