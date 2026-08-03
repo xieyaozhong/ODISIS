@@ -285,12 +285,20 @@ function romancePairForState(state: GameState) {
   );
 }
 
-function buildRomanceEpilogues(state: GameState, endingId: EndingId) {
+function activeRomancePairs(state: GameState) {
   return ROMANCE_PAIRS.filter(
     (pair) =>
       state.flags[pair.flag] &&
       pair.crew.every((crewId) => hasCrew(state, crewId)),
-  ).map((pair) => ({
+  );
+}
+
+function activeRomanceCount(state: GameState) {
+  return activeRomancePairs(state).length;
+}
+
+function buildRomanceEpilogues(state: GameState, endingId: EndingId) {
+  return activeRomancePairs(state).map((pair) => ({
     id: pair.id,
     title: pair.title,
     names: pair.crew.map((crewId) => CREW_CATALOG[crewId].name).join(" × "),
@@ -3209,6 +3217,44 @@ const SCENES: Record<string, Scene> = {
     ],
     choices: [
       {
+        label: "把王冠、神諭與最後一支箭一同放上公議桌",
+        detail: "讓神與王都退出最後裁決，只留下所有人能讀懂的代價。",
+        tag: "隱藏結局",
+        visible: (state) =>
+          hasItem(state, "moiraDial") &&
+          state.flags.moiraDialAttuned &&
+          state.flags.greyCouncil &&
+          state.flags.poseidonAppeased &&
+          state.flags.publicOdyssey &&
+          hasCrew(state, "mentes") &&
+          hasCrew(state, "cassandra") &&
+          state.stats.wit >= 8 &&
+          state.stats.hearts >= 7 &&
+          state.stats.wrath <= 2,
+        outcome: {
+          next: "e6",
+          delta: { wrath: -1 },
+          result: "三衡盤停在桌心，卡珊德拉先說出最壞的未來，門忒斯再把神諭拆成每個人都能質疑的條文。你放下王冠，最後一支箭沒有主人。",
+        },
+      },
+      {
+        label: "把王位留在岸上，讓相愛者與倖存者共同決定下一座港",
+        detail: "伊薩卡可以成為故鄉，卻不必再次成為所有人的命令。",
+        tag: "隱藏結局",
+        visible: (state) =>
+          state.flags.loversCharter &&
+          state.flags.romanceShieldTriggered &&
+          activeRomanceCount(state) >= 2 &&
+          aboardCrew(state).length >= 5 &&
+          state.stats.hearts === 10 &&
+          state.stats.wrath <= 3,
+        outcome: {
+          next: "e7",
+          delta: { wit: 1 },
+          result: "四盞燈從宮門移回主桅。你沒有命令任何人留下或離開，只把第一張空白航圖交給全船表決。",
+        },
+      },
+      {
         label: "殺死所有求婚者與協助者",
         detail: "讓背叛沒有倖存者，也沒有下一次。",
         outcome: {
@@ -3605,6 +3651,46 @@ const SCENES: Record<string, Scene> = {
           delta: { wit: 2, hearts: -1, wrath: -2 },
           flags: ["mentesRevealed", "crewEventMentes"],
           result: "所有人跪下時，航線變得清楚。只有門忒斯看著空出的質疑席，像一位剛失去同伴的女神。",
+        },
+      },
+    ],
+  },
+  vi01: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "紅線穿過三道青銅刻度，尚未發生的代價第一次在選擇之前留下重量。",
+      sigil: "三衡",
+      focal: "58% 51%",
+    },
+    index: 15,
+    chapter: "隱藏岔歌｜命運刻度",
+    location: "無月航圖桌",
+    title: "三枚不肯落下的石子",
+    body: [
+      "卡珊德拉把紅線纏上航圖，門忒斯則取出三枚刻著眼、心與浪的青銅石。預言能看見代價，智慧卻必須把代價交給所有人閱讀。",
+      "若兩人的方法被校準在同一只盤上，往後每個選項都會顯示三值的直接增減；但被看見的數字，仍不會揭露人物真正的反應。",
+    ],
+    choices: [
+      {
+        label: "讓先見與灰眼共同校準三衡盤",
+        detail: "把數值變化公開給全船，仍保留命運沒有寫出的部分。",
+        tag: "稀有神物",
+        outcome: {
+          next: "s16",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["moiraDialAttuned", "openConsequences"],
+          effects: [{ type: "item", itemId: "moiraDial", amount: 1 }],
+          result: "三枚石子終於同時落下。此後每道命令旁都會浮出智、心、怒的增減，卻沒有人誤以為數字就是全部的真相。",
+        },
+      },
+      {
+        label: "把青銅石投入海中，不讓預知取代選擇",
+        detail: "不知道代價，也可能是凡人自由的一部分。",
+        outcome: {
+          next: "s16",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["moiraDialRefused"],
+          result: "三枚石子沉入黑水。卡珊德拉仍會說出最壞的可能，門忒斯也不再替它標上看似精確的數字。",
         },
       },
     ],
@@ -4042,6 +4128,44 @@ const SCENES: Record<string, Scene> = {
       },
     ],
   },
+  ro02: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "兩對相愛者把四盞燈掛在同一根橫桅，船規第一次保護一段不屬於王的未來。",
+      sigil: "四燈",
+      focal: "76% 52%",
+    },
+    index: 18,
+    chapter: "隱藏岔歌｜相愛者公約",
+    location: "伊薩卡外海的無王夜哨",
+    title: "四盞不肯熄滅的燈",
+    body: [
+      "甲板上已不只一段情愫得到名字。相愛者要求一條新船規：任何王、家族或戰爭，都不能把其中一人當成控制另一人的繩索。",
+      "這份公約會讓人心在極端時不再反噬，但也可能使整艘船開始把彼此而不是故土視為真正的家。",
+    ],
+    choices: [
+      {
+        label: "把四盞燈寫進船規，承認相愛者彼此擁有最後的拒絕權",
+        detail: "忠誠可以抵達極值，但任何人仍能對王與群體說不。",
+        outcome: {
+          next: "s19",
+          delta: { hearts: 2, wrath: -1 },
+          flags: ["loversCharter", "shipBecomesHome"],
+          result: "公約被釘在主桅下。人心高漲，卻不再要求沉默；四盞燈從此代表任何人都不能以愛之名奪走另一人的選擇。",
+        },
+      },
+      {
+        label: "把情愫留給靠岸後處理，不讓私情改寫返鄉船規",
+        detail: "船距離伊薩卡只剩一夜，現在不是重建所有秩序的時候。",
+        outcome: {
+          next: "s19",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["loversCharterDeferred"],
+          result: "燈仍亮著，公約卻沒有落墨。相愛者接受最後一夜的秩序，也記住王選擇把他們的未來留到岸上。",
+        },
+      },
+    ],
+  },
   e1: {
     art: {
       file: "endings.png",
@@ -4058,7 +4182,7 @@ const SCENES: Record<string, Scene> = {
       "城外仍有人要求復仇，但你第一次選擇把弓放下。你奪回的不只是王位，是一個仍能改變的家。",
     ],
     choices: [],
-    ending: { number: "I / V", epithet: "你回到了家，也保住了回家後的自己。" },
+    ending: { number: "I / VII", epithet: "你回到了家，也保住了回家後的自己。" },
   },
   e2: {
     art: {
@@ -4076,7 +4200,7 @@ const SCENES: Record<string, Scene> = {
       "你奪回王位，卻沒有回到家。特洛伊的戰火，只是換了一座城繼續燃燒。",
     ],
     choices: [],
-    ending: { number: "II / V", epithet: "戰士勝利了，丈夫沒有。" },
+    ending: { number: "II / VII", epithet: "戰士勝利了，丈夫沒有。" },
   },
   e3: {
     art: {
@@ -4096,7 +4220,7 @@ const SCENES: Record<string, Scene> = {
         : "你永遠不會死，也永遠沒有抵達的那一天。",
     ],
     choices: [],
-    ending: { number: "III / V", epithet: "你戰勝了死亡，也失去了歸途。" },
+    ending: { number: "III / VII", epithet: "你戰勝了死亡，也失去了歸途。" },
   },
   e4: {
     art: {
@@ -4116,7 +4240,7 @@ const SCENES: Record<string, Scene> = {
         : "多年以後，人們只記得一位自稱「無人」的王。",
     ],
     choices: [],
-    ending: { number: "IV / V", epithet: "有些挑戰，海會親自回答。" },
+    ending: { number: "IV / VII", epithet: "有些挑戰，海會親自回答。" },
   },
   e5: {
     art: {
@@ -4134,7 +4258,43 @@ const SCENES: Record<string, Scene> = {
       "吟遊詩人仍唱戰功，但孩子們先學會的是：如何讓一艘船全員返航。",
     ],
     choices: [],
-    ending: { number: "V / V", epithet: "最難得的英雄，是讓眾人一起抵達的人。" },
+    ending: { number: "V / VII", epithet: "最難得的英雄，是讓眾人一起抵達的人。" },
+  },
+  e6: {
+    art: {
+      file: "endings.png",
+      caption: "王冠、神諭與弓並排留在空桌上，七道不同筆跡替伊薩卡寫下第一條沒有神授的法律。",
+      sigil: "衡",
+      focal: "82% 42%",
+    },
+    index: 24,
+    chapter: "隱藏結局 VI",
+    location: "沒有神席的議事廳",
+    title: "凡人的星圖",
+    body: [
+      "卡珊德拉不再只負責預言災難，門忒斯也不再以女神身分給出唯一答案。三衡盤被嵌進公議桌，每一項決定都必須先公開誰會付出代價。",
+      "你沒有擊敗眾神。你只是讓伊薩卡學會：神諭可以被聽見，卻不能代替凡人共同負責。王冠被封進庫房，最後一支箭則永遠沒有上弦。",
+    ],
+    choices: [],
+    ending: { number: "VI / VII", epithet: "你沒有戰勝神，只讓凡人不再把選擇交給神。" },
+  },
+  e7: {
+    art: {
+      file: "endings.png",
+      caption: "四盞燈在新桅上並列，沒有王旗的船帶著不同故鄉的人駛向尚未命名的港。",
+      sigil: "燈",
+      focal: "90% 54%",
+    },
+    index: 24,
+    chapter: "隱藏結局 VII",
+    location: "伊薩卡與海之間",
+    title: "第十三艘船",
+    body: [
+      "伊薩卡接住願意靠岸的人，卻沒有要求所有倖存者把它稱作唯一的家。相愛者公約成為新船的第一條規則：沒有人能以國家、戰爭或愛之名奪走另一人的拒絕。",
+      "你留下王位，帶走一張空白航圖。第十三艘船沒有固定船長，每到一座港都重新表決是否停留。多年後，人們仍爭論這算不算返鄉；船上的人只說，他們終於抵達彼此。",
+    ],
+    choices: [],
+    ending: { number: "VII / VII", epithet: "你沒有把所有人帶回舊家，而是讓他們共同造出新的家。" },
   },
 };
 
@@ -4146,6 +4306,32 @@ type StoryDetour = {
 };
 
 const STORY_DETOURS: readonly StoryDetour[] = [
+  {
+    from: "ce08",
+    to: "s16",
+    event: "vi01",
+    when: (state) =>
+      state.flags.mentesKeepsName &&
+      hasCrew(state, "mentes") &&
+      hasCrew(state, "cassandra") &&
+      !hasItem(state, "moiraDial") &&
+      !state.flags.moiraDialRefused,
+  },
+  {
+    from: "ro01",
+    to: "s19",
+    event: "ro01",
+    when: (state) => Boolean(romancePairForState(state)),
+  },
+  {
+    from: "ro01",
+    to: "s19",
+    event: "ro02",
+    when: (state) =>
+      activeRomanceCount(state) >= 2 &&
+      !state.flags.loversCharter &&
+      !state.flags.loversCharterDeferred,
+  },
   {
     from: "ci04",
     to: "s13",
@@ -4717,12 +4903,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   );
   const cargoSlots = occupiedCargoSlots(state);
-  const endingId = scene.ending ? (state.sceneId as EndingId) : null;
-  const survivorEpilogues = endingId
-    ? buildSurvivorEpilogues(state, endingId)
+  const endingId = scene.ending ? state.sceneId : null;
+  const epilogueEndingId =
+    endingId && ["e1", "e2", "e3", "e4", "e5"].includes(endingId)
+      ? (endingId as EndingId)
+      : null;
+  const survivorEpilogues = epilogueEndingId
+    ? buildSurvivorEpilogues(state, epilogueEndingId)
     : [];
-  const romanceEpilogues = endingId
-    ? buildRomanceEpilogues(state, endingId)
+  const romanceEpilogues = epilogueEndingId
+    ? buildRomanceEpilogues(state, epilogueEndingId)
     : [];
   const activeTriggerId =
     state.pendingConsequence?.triggeredBy ??
@@ -4831,6 +5021,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const rootStyle = {
     "--progress": progress + "%",
   } as CSSProperties;
+  const revealsStatDeltas = hasItem(state, "moiraDial");
+
+  function renderChoiceDelta(choice: StandardChoice) {
+    if (!revealsStatDeltas) return null;
+    const delta = resolveOutcome(choice, state).delta ?? {};
+    const entries = (Object.keys(STAT_META) as StatKey[])
+      .map((stat) => ({ stat, amount: delta[stat] ?? 0 }))
+      .filter(({ amount }) => amount !== 0);
+    return (
+      <span className="choice-delta-preview" aria-label="三衡盤預示的直接數值變化">
+        <em>三衡盤</em>
+        {entries.length === 0 ? (
+          <i data-direction="flat">三值不變</i>
+        ) : (
+          entries.map(({ stat, amount }) => (
+            <i data-direction={amount > 0 ? "up" : "down"} key={stat}>
+              {STAT_META[stat].short}{amount > 0 ? "+" : ""}{amount}
+            </i>
+          ))
+        )}
+      </span>
+    );
+  }
 
   return (
     <main className="odyssey" style={rootStyle}>
@@ -5519,6 +5732,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="conflict-choice__copy">
                                   <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
                                   <small>{locked ? side.requirement : side.detail}</small>
+                                  {!locked && renderChoiceDelta(side)}
                                 </span>
                                 <span className="conflict-choice__mark" aria-hidden="true">
                                   {(index + 1).toString().padStart(2, "0")}{sideIndex === 0 ? "L" : "R"}
@@ -5567,6 +5781,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="dispatch-choice__copy">
                                   <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
                                   <small>{locked ? option.requirement : option.detail}</small>
+                                  {!locked && renderChoiceDelta(option)}
                                 </span>
                                 <span className="dispatch-choice__mark" aria-hidden="true">
                                   {(optionIndex + 1).toString().padStart(2, "0")}
@@ -5604,6 +5819,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                         {choice.tag && <em className="choice__tag">{choice.tag}</em>}
                         <strong>{choice.label}</strong>
                         <small>{locked ? choice.requirement : choice.detail}</small>
+                        {!locked && renderChoiceDelta(choice)}
                       </span>
                       <span className="choice__arrow" aria-hidden="true">{locked ? "鎖" : "→"}</span>
                     </button>

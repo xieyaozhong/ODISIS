@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./StatHud.module.css";
 
 type StatKey = "wit" | "hearts" | "wrath";
-type RiskLevel = "stable" | "warning" | "critical";
+type RiskLevel = "stable" | "warning" | "critical" | "protected";
 
 type StatSnapshot = {
   started: boolean;
   stats: Record<StatKey, number>;
   triggered: StatKey[];
+  heartsProtected: boolean;
 };
 
 const STORAGE_KEYS = [
@@ -22,6 +23,14 @@ const STORAGE_KEYS = [
 ];
 
 const STAT_ORDER: StatKey[] = ["wit", "hearts", "wrath"];
+
+const ROMANCE_SHIELD_PAIRS = [
+  { flag: "romanceDissentInk", crew: ["eurylocus", "eurybates"] },
+  { flag: "romanceHealerProphet", crew: ["ianthe", "cassandra"] },
+  { flag: "romanceForbiddenHarmony", crew: ["circe", "ligeia"] },
+  { flag: "romanceTwoHelms", crew: ["perimedes", "nausithous"] },
+  { flag: "romanceYoungShores", crew: ["nausicaa", "telemachus"] },
+] as const;
 
 const STAT_META: Record<
   StatKey,
@@ -61,6 +70,8 @@ function readSnapshot(): StatSnapshot | null {
         pendingConsequence?: {
           statBacklashes?: Array<{ stat?: unknown }>;
         } | null;
+        flags?: Record<string, unknown>;
+        crew?: Record<string, unknown>;
       };
       const stats = parsed.stats ?? {};
       const triggered = Array.isArray(
@@ -74,6 +85,14 @@ function readSnapshot(): StatSnapshot | null {
             )
         : [];
 
+      const flags = parsed.flags ?? {};
+      const crew = parsed.crew ?? {};
+      const heartsProtected = ROMANCE_SHIELD_PAIRS.some(
+        (pair) =>
+          flags[pair.flag] === true &&
+          pair.crew.every((crewId) => crew[crewId] === "aboard"),
+      );
+
       return {
         started: parsed.started === true,
         stats: {
@@ -82,6 +101,7 @@ function readSnapshot(): StatSnapshot | null {
           wrath: normalizeStat(stats.wrath),
         },
         triggered: [...new Set(triggered)],
+        heartsProtected,
       };
     } catch {
       continue;
@@ -94,7 +114,9 @@ function readSnapshot(): StatSnapshot | null {
 function getRiskLevel(
   value: number,
   wasTriggered: boolean,
+  protectedExtreme = false,
 ): RiskLevel {
+  if (protectedExtreme && (value === 0 || value === 10)) return "protected";
   if (wasTriggered || value === 0 || value === 10) return "critical";
   if (value <= 2 || value >= 8) return "warning";
   return "stable";
@@ -107,6 +129,13 @@ function getRiskCopy(
 ) {
   const meta = STAT_META[key];
   const eventName = value <= 2 ? meta.lowEvent : meta.highEvent;
+
+  if (level === "protected") {
+    return {
+      state: "熱戀守護",
+      detail: "人心極值不觸發反噬",
+    };
+  }
 
   if (level === "critical") {
     return {
@@ -170,7 +199,7 @@ export function StatHud() {
     const sync = () => {
       const next = readSnapshot();
       const signature = next
-        ? `${next.started}:${next.stats.wit}:${next.stats.hearts}:${next.stats.wrath}:${next.triggered.join(",")}`
+        ? `${next.started}:${next.stats.wit}:${next.stats.hearts}:${next.stats.wrath}:${next.triggered.join(",")}:${next.heartsProtected}`
         : "empty";
       if (signature === signatureRef.current) return;
       signatureRef.current = signature;
@@ -195,7 +224,11 @@ export function StatHud() {
     <section className={styles.hud} aria-label="極值反噬風險">
       {STAT_ORDER.map((key) => {
         const value = snapshot.stats[key];
-        const level = getRiskLevel(value, snapshot.triggered.includes(key));
+        const level = getRiskLevel(
+          value,
+          snapshot.triggered.includes(key),
+          key === "hearts" && snapshot.heartsProtected,
+        );
         const copy = getRiskCopy(key, value, level);
 
         return (

@@ -95,6 +95,28 @@ export type ResolvedVoyageChoice = {
 
 const VOYAGE_STATS: VoyageStat[] = ["wit", "hearts", "wrath"];
 
+const ROMANCE_SHIELD_PAIRS: readonly {
+  flag: string;
+  crew: readonly [CrewId, CrewId];
+}[] = [
+  { flag: "romanceDissentInk", crew: ["eurylocus", "eurybates"] },
+  { flag: "romanceHealerProphet", crew: ["ianthe", "cassandra"] },
+  { flag: "romanceForbiddenHarmony", crew: ["circe", "ligeia"] },
+  { flag: "romanceTwoHelms", crew: ["perimedes", "nausithous"] },
+  { flag: "romanceYoungShores", crew: ["nausicaa", "telemachus"] },
+];
+
+export function hasActiveRomanceShield(
+  state: Pick<ChoiceFlowState, "flags" | "crew">,
+  flags: Record<string, boolean> = state.flags,
+) {
+  return ROMANCE_SHIELD_PAIRS.some(
+    (pair) =>
+      flags[pair.flag] === true &&
+      pair.crew.every((crewId) => state.crew[crewId] === "aboard"),
+  );
+}
+
 const STAT_BACKLASH_PENALTIES: Record<
   VoyageStat,
   Record<StatExtreme, { stat: VoyageStat; amount: -2 | 2 }>
@@ -228,6 +250,8 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
   resolved.flags?.forEach((flag) => {
     nextFlags[flag] = true;
   });
+  const romanceShieldActive = hasActiveRomanceShield(current, nextFlags);
+  let romanceShieldedExtreme: StatExtreme | null = null;
   const statBacklashes: StatBacklashEvent[] = [];
   const handledBacklashes = new Set<VoyageStat>();
   while (true) {
@@ -239,6 +263,16 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
     VOYAGE_STATS.forEach((stat) => {
       if (handledBacklashes.has(stat)) return;
       const currentValue = nextStats[stat];
+      if (
+        stat === "hearts" &&
+        romanceShieldActive &&
+        (currentValue === VOYAGE_STAT_MIN || currentValue === VOYAGE_STAT_MAX)
+      ) {
+        romanceShieldedExtreme =
+          currentValue === VOYAGE_STAT_MIN ? "minimum" : "maximum";
+        handledBacklashes.add("hearts");
+        return;
+      }
       if (currentValue !== VOYAGE_STAT_MIN && currentValue !== VOYAGE_STAT_MAX) {
         return;
       }
@@ -274,6 +308,15 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
       );
     });
   }
+
+  if (romanceShieldedExtreme) {
+    nextFlags.romanceShieldTriggered = true;
+  }
+  const romanceShieldNarrative = romanceShieldedExtreme
+    ? romanceShieldedExtreme === "maximum"
+      ? "人心抵達 10，盲從本應反噬；但船上仍在熱戀的兩個人先彼此說出真話。人心保留在極值，這次不重設，也不牽連神怒。"
+      : "人心跌至 0，眾叛本應反噬；但船上仍在熱戀的兩個人沒有鬆手。人心保留在極值，這次不重設，也不削弱智謀。"
+    : null;
 
   const backlashCrisis = buildBacklashFleetCrisis(
     current,
@@ -321,9 +364,13 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
       fromSceneId: current.sceneId,
       nextSceneId: resolved.nextSceneId,
       choiceLabel: resolved.choiceLabel,
-      result: backlashCrisis.narrative
-        ? `${resolved.result}\n\n${backlashCrisis.narrative}`
-        : resolved.result,
+      result: [
+        resolved.result,
+        romanceShieldNarrative,
+        backlashCrisis.narrative,
+      ]
+        .filter((entry): entry is string => Boolean(entry))
+        .join("\n\n"),
       fleetEvents: fleet.events,
       statBacklashes,
       statChanges: {
