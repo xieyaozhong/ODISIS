@@ -384,3 +384,59 @@ test("holds a full-roster recruit through selection, resolution, and the next sc
   assert.equal(nextScene.choicesMade, 1);
   assert.strictEqual(continueFromRecruitment(nextScene), nextScene);
 });
+
+
+test("protects a heart extreme while an established romance remains aboard", () => {
+  const crew = createInitialCrew();
+  const initial = createVoyageState({
+    stats: { wit: 5, hearts: 9, wrath: 5 },
+    flags: { romanceDissentInk: true },
+    crew,
+  });
+  const revealed = applyResolvedChoice(
+    initial,
+    {
+      nextSceneId: "s02",
+      choiceLabel: "讓相愛者彼此說出真話",
+      result: "人心抵達極值。",
+      delta: { hearts: 1 },
+    },
+    "四盞燈",
+  );
+
+  assert.equal(revealed.stats.hearts, 10);
+  assert.equal(revealed.stats.wrath, 5);
+  assert.equal(revealed.flags.romanceShieldTriggered, true);
+  assert.equal(
+    revealed.pendingConsequence.statBacklashes.some((event) => event.stat === "hearts"),
+    false,
+  );
+  assert.match(revealed.pendingConsequence.result, /熱戀/);
+});
+
+test("heart backlash returns when the romance partner is no longer aboard", () => {
+  const crew = createInitialCrew();
+  crew.eurybates = "departed";
+  const initial = createVoyageState({
+    stats: { wit: 5, hearts: 9, wrath: 5 },
+    flags: { romanceDissentInk: true },
+    crew,
+  });
+  const revealed = applyResolvedChoice(
+    initial,
+    {
+      nextSceneId: "s02",
+      choiceLabel: "失去守護後推向極值",
+      result: "人心反噬。",
+      delta: { hearts: 1 },
+    },
+    "空杯",
+  );
+
+  assert.equal(revealed.stats.hearts, 5);
+  assert.equal(revealed.stats.wrath, 7);
+  assert.equal(
+    revealed.pendingConsequence.statBacklashes.some((event) => event.stat === "hearts"),
+    true,
+  );
+});

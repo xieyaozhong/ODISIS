@@ -462,6 +462,12 @@ export const CARGO_CATALOG = {
     description: "貝殼會在退潮前發出低鳴，也記得普洛透斯終於吐露的埃及航路。",
     sigil: "潮",
   },
+  moiraDial: {
+    name: "摩伊賴三衡盤",
+    kind: "神諭儀",
+    description: "卡珊德拉的紅線穿過雅典娜刻下的三道刻度。持有時，選項會顯示智謀、人心與神怒的直接增減。",
+    sigil: "衡",
+  },
   winnowingOar: {
     name: "麥芒海槳",
     kind: "祭器",

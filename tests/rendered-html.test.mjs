@@ -107,7 +107,7 @@ test("keeps every branch connected to a real scene", async () => {
     ...component.matchAll(/next: "([a-z]+\d+)"/g),
   ].map((match) => match[1]);
 
-  assert.equal(sceneKeys.size, 64);
+  assert.equal(sceneKeys.size, 68);
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("s")).sort(),
     Array.from({ length: 23 }, (_, index) =>
@@ -116,7 +116,7 @@ test("keeps every branch connected to a real scene", async () => {
   );
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("e")).sort(),
-    ["e1", "e2", "e3", "e4", "e5"],
+    ["e1", "e2", "e3", "e4", "e5", "e6", "e7"],
   );
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("ag")).sort(),
@@ -146,7 +146,7 @@ test("keeps every branch connected to a real scene", async () => {
   );
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("ro")).sort(),
-    ["ro01"],
+    ["ro01", "ro02"],
   );
   assert.deepEqual(nextTargets.filter((target) => !sceneKeys.has(target)), []);
 
@@ -219,7 +219,7 @@ test("requires a concrete cause for every crew loss effect", async () => {
   );
 });
 
-test("assigns unique, readable event art metadata to all 64 scenes", async () => {
+test("assigns unique, readable event art metadata to all 68 scenes", async () => {
   const component = await readFile(
     new URL("components/OdysseyGame.tsx", root),
     "utf8",
@@ -246,7 +246,7 @@ test("assigns unique, readable event art metadata to all 64 scenes", async () =>
     });
   });
 
-  assert.equal(artByScene.size, 64);
+  assert.equal(artByScene.size, 68);
   const art = [...artByScene.values()];
   assert.deepEqual(
     [...new Set(art.map((entry) => entry.file))].sort(),
@@ -634,4 +634,15 @@ test("reveals each consequence in the current scene before advancing", async () 
     /sceneId:\s*current\.pendingConsequence\.nextSceneId/,
   );
   assert.match(choiceFlow, /pendingConsequence:\s*null/);
+});
+
+
+test("includes the oracle item, lovers charter, and two hidden endings", async () => {
+  const source = await readFile(new URL("../components/OdysseyGame.tsx", import.meta.url), "utf8");
+  const fleetSource = await readFile(new URL("../components/fleet-engine.ts", import.meta.url), "utf8");
+  assert.match(fleetSource, /摩伊賴三衡盤/);
+  assert.match(source, /四盞不肯熄滅的燈/);
+  assert.match(source, /凡人的星圖/);
+  assert.match(source, /第十三艘船/);
+  assert.match(source, /choice-delta-preview/);
 });
