@@ -4,11 +4,15 @@ import test from "node:test";
 import {
   applyResolvedChoice,
   continueFromConsequence,
+  continueFromRecruitment,
+  resolvePendingRecruitment,
 } from "../components/choice-flow.ts";
 import {
+  CREW_CAPACITY,
   createInitialCargo,
   createInitialCrew,
   createInitialCrewLosses,
+  occupiedCrewBerths,
 } from "../components/fleet-engine.ts";
 
 function createVoyageState(overrides = {}) {
@@ -21,9 +25,20 @@ function createVoyageState(overrides = {}) {
     crewLosses: createInitialCrewLosses(),
     history: [],
     pendingConsequence: null,
+    pendingRecruitment: null,
     choicesMade: 0,
     ...overrides,
   };
+}
+
+function createFullVoyageState(overrides = {}) {
+  const crew = createInitialCrew();
+  crew.ianthe = "aboard";
+  crew.circe = "aboard";
+  crew.ligeia = "aboard";
+  const state = createVoyageState({ crew, ...overrides });
+  assert.equal(occupiedCrewBerths(state), CREW_CAPACITY);
+  return state;
 }
 
 test("applies a choice immediately but stays in the current scene until continued", () => {
@@ -146,4 +161,100 @@ test("records actual clamped stat changes instead of the raw requested delta", (
     hearts: -1,
     wrath: 0,
   });
+});
+
+test("holds a full-roster recruit through selection, resolution, and the next scene", () => {
+  const initial = createFullVoyageState();
+  const recruitChoice = {
+    nextSceneId: "s02",
+    choiceLabel: "邀伊多忒亞加入返鄉船",
+    result: "海潮嚮導站在舷梯上，等待船長騰出有限船位。",
+    delta: { wit: 1, hearts: 1 },
+    flags: ["eidotheaCrew"],
+    effects: [
+      { type: "item", itemId: "rations", amount: -1 },
+      { type: "recruit", crewId: "eidothea" },
+      { type: "item", itemId: "tideShell", amount: 1 },
+    ],
+    triggeredBy: "eidothea",
+  };
+
+  const revealed = applyResolvedChoice(initial, recruitChoice, "海神之女的條件");
+  assert.equal(revealed.sceneId, "s01");
+  assert.equal(revealed.crew.eidothea, "absent");
+  assert.deepEqual(revealed.stats, { wit: 4, hearts: 4, wrath: 1 });
+  assert.equal(revealed.flags.eidotheaCrew, true);
+  assert.equal(revealed.cargo.rations, 1);
+  assert.equal(revealed.cargo.tideShell, 1);
+  assert.equal(revealed.history.length, 1);
+  assert.equal(revealed.choicesMade, 1);
+  assert.deepEqual(
+    revealed.pendingConsequence.fleetEvents.map((event) => event.type),
+    ["item-out", "crew-waiting", "item-in"],
+  );
+  assert.deepEqual(revealed.pendingRecruitment, {
+    fromSceneId: "s01",
+    nextSceneId: "s02",
+    crewId: "eidothea",
+    requiredBerths: 1,
+    phase: "selection",
+    events: [],
+    dismissedCrewIds: [],
+    chainCrewIds: [],
+  });
+
+  assert.strictEqual(
+    applyResolvedChoice(revealed, recruitChoice, "海神之女的條件"),
+    revealed,
+  );
+
+  const selecting = continueFromConsequence(revealed);
+  assert.equal(selecting.sceneId, "s01");
+  assert.equal(selecting.pendingConsequence, null);
+  assert.equal(selecting.pendingRecruitment.phase, "selection");
+  assert.strictEqual(continueFromRecruitment(selecting), selecting);
+  assert.strictEqual(
+    resolvePendingRecruitment(selecting, [], "海神之女的條件"),
+    selecting,
+  );
+  assert.strictEqual(
+    applyResolvedChoice(selecting, recruitChoice, "海神之女的條件"),
+    selecting,
+  );
+
+  const resolved = resolvePendingRecruitment(
+    selecting,
+    ["polites"],
+    "海神之女的條件",
+  );
+  assert.equal(resolved.sceneId, "s01");
+  assert.equal(resolved.crew.polites, "departed");
+  assert.equal(resolved.crew.elpenor, "departed");
+  assert.equal(resolved.crew.eidothea, "aboard");
+  assert.equal(resolved.pendingRecruitment.phase, "resolved");
+  assert.deepEqual(resolved.pendingRecruitment.dismissedCrewIds, ["polites"]);
+  assert.deepEqual(resolved.pendingRecruitment.chainCrewIds, ["elpenor"]);
+  assert.deepEqual(
+    resolved.pendingRecruitment.events.map((event) => event.type),
+    ["crew-departed", "bond-reaction", "crew-joined"],
+  );
+  assert.equal(resolved.cargo.rations, 1);
+  assert.equal(resolved.cargo.tideShell, 1);
+  assert.equal(resolved.history.length, 1);
+  assert.equal(resolved.choicesMade, 1);
+  assert.ok(occupiedCrewBerths(resolved) <= CREW_CAPACITY);
+  assert.strictEqual(
+    resolvePendingRecruitment(resolved, ["eurylocus"], "海神之女的條件"),
+    resolved,
+  );
+
+  const nextScene = continueFromRecruitment(resolved);
+  assert.equal(nextScene.sceneId, "s02");
+  assert.equal(nextScene.pendingRecruitment, null);
+  assert.equal(nextScene.pendingConsequence, null);
+  assert.equal(nextScene.cargo.rations, 1);
+  assert.equal(nextScene.cargo.tideShell, 1);
+  assert.equal(nextScene.history.length, 1);
+  assert.equal(nextScene.choicesMade, 1);
+  assert.strictEqual(continueFromRecruitment(nextScene), nextScene);
 });

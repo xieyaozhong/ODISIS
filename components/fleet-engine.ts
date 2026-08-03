@@ -1,4 +1,4 @@
-export type CrewStatus = "absent" | "aboard" | "dead";
+export type CrewStatus = "absent" | "aboard" | "departed" | "dead";
 export type EndingId = "e1" | "e2" | "e3" | "e4" | "e5";
 export type HexColor = `#${string}`;
 
@@ -135,6 +135,104 @@ export const CREW_CATALOG = {
 export type CrewId = keyof typeof CREW_CATALOG;
 export type CrewRoster = Record<CrewId, CrewStatus>;
 
+export const CREW_CAPACITY = 9;
+
+export const CREW_BERTH_COSTS = {
+  eurylocus: 1,
+  polites: 1,
+  perimedes: 1,
+  elpenor: 1,
+  eurybates: 1,
+  antiphus: 1,
+  ianthe: 1,
+  polyphemus: 3,
+  circe: 1,
+  ligeia: 1,
+  nausithous: 1,
+  cassandra: 1,
+  eidothea: 1,
+} as const satisfies Record<CrewId, number>;
+
+export type CrewRelationship = {
+  id: string;
+  crew: readonly [CrewId, CrewId];
+  label: string;
+  description: string;
+  tone: "bond" | "tension";
+  followOnDismissal?: boolean;
+};
+
+export const CREW_RELATIONSHIPS = [
+  {
+    id: "shore-brothers",
+    crew: ["polites", "elpenor"],
+    label: "岸巡兄弟",
+    description: "波呂忒斯總會替最年輕的桅手先踏上岸；其中一人遭逐，另一人會跟著離船。",
+    tone: "bond",
+    followOnDismissal: true,
+  },
+  {
+    id: "dissent-pact",
+    crew: ["eurylocus", "eurybates"],
+    label: "異議同盟",
+    description: "副手與傳令者共同保存反對命令的權利；驅逐一人，另一人也會拒絕續航。",
+    tone: "bond",
+    followOnDismissal: true,
+  },
+  {
+    id: "two-helms",
+    crew: ["perimedes", "nausithous"],
+    label: "雙舵默契",
+    description: "兩名舵手能在無星夜裡讀懂彼此的槳聲，也不願獨自留下。",
+    tone: "bond",
+    followOnDismissal: true,
+  },
+  {
+    id: "forbidden-harmony",
+    crew: ["circe", "ligeia"],
+    label: "禁誓知音",
+    description: "女巫替歌者立下禁誓，歌者則把女巫的孤獨唱成潮圖；其中一人被逐，另一人會同行。",
+    tone: "bond",
+    followOnDismissal: true,
+  },
+  {
+    id: "witness-and-healer",
+    crew: ["ianthe", "cassandra"],
+    label: "醫者與先見",
+    description: "伊安瑟是少數會先替卡珊德拉包紮、再問預言的人；她們不願讓對方獨自被留在岸上。",
+    tone: "bond",
+    followOnDismissal: true,
+  },
+  {
+    id: "giant-on-the-helm",
+    crew: ["polyphemus", "perimedes"],
+    label: "重量與航速",
+    description: "巨人的三排船位與舵手要求的配重，經常把同一道命令拉向相反方向。",
+    tone: "tension",
+  },
+  {
+    id: "witch-and-dissent",
+    crew: ["circe", "eurylocus"],
+    label: "咒術與戒心",
+    description: "瑟西相信公開法器足以建立信任，歐律洛科斯則認為任何咒術都必須被凡人制衡。",
+    tone: "tension",
+  },
+  {
+    id: "song-and-order",
+    crew: ["ligeia", "eurylocus"],
+    label: "歌聲與紀律",
+    description: "利姬亞用歌聲讀潮，歐律洛科斯擔心水手再次把服從交給誘惑。",
+    tone: "tension",
+  },
+  {
+    id: "faces-and-omens",
+    crew: ["eidothea", "cassandra"],
+    label: "真臉與預兆",
+    description: "變形者相信秘密能救船，先見者堅持所有危險都應在甲板上被說破。",
+    tone: "tension",
+  },
+] as const satisfies readonly CrewRelationship[];
+
 export const CREW_LOSS_CATALOG = {
   legacyUnknown: { kind: "unknown", label: "舊航程紀錄未載明" },
   winterWave: { kind: "death", label: "被冬季外海的第一道巨浪捲走" },
@@ -168,6 +266,8 @@ export const CREW_LOSS_CATALOG = {
   proteusTrial: { kind: "death", label: "壓制普洛透斯時未能撐過獅爪與海蛇變形" },
   pharosStarvation: { kind: "death", label: "受困法羅斯島，糧秣耗盡後飢餓而死" },
   pylosRite: { kind: "death", label: "闖入皮洛斯海神祭時，被受驚祭牛撞落火壇重傷而亡" },
+  dismissedForBerth: { kind: "departed", label: "為騰出有限船位，被船長遣下船" },
+  bondDeparture: { kind: "departed", label: "因親近同伴遭逐而拒絕續航，隨之下船" },
 } as const;
 
 export type CrewLossCauseId = keyof typeof CREW_LOSS_CATALOG;
@@ -305,7 +405,15 @@ export type FleetState = {
 };
 
 export type FleetEvent = {
-  type: "crew-joined" | "crew-lost" | "item-in" | "item-out" | "cargo-full";
+  type:
+    | "crew-joined"
+    | "crew-lost"
+    | "crew-departed"
+    | "crew-waiting"
+    | "bond-reaction"
+    | "item-in"
+    | "item-out"
+    | "cargo-full";
   text: string;
   crewId?: CrewId;
   causeId?: CrewLossCauseId;
@@ -395,6 +503,13 @@ export function hasCrew(state: Pick<FleetState, "crew">, crewId: CrewId) {
   return state.crew[crewId] === "aboard";
 }
 
+export function canRecruitCrew(
+  state: Pick<FleetState, "crew">,
+  crewId: CrewId,
+) {
+  return state.crew[crewId] === "absent";
+}
+
 export function hasItem(state: Pick<FleetState, "cargo">, itemId: ItemId, amount = 1) {
   return (state.cargo[itemId] ?? 0) >= amount;
 }
@@ -403,6 +518,186 @@ export function aboardCrew(state: Pick<FleetState, "crew">) {
   return (Object.keys(CREW_CATALOG) as CrewId[]).filter(
     (crewId) => state.crew[crewId] === "aboard",
   );
+}
+
+export function occupiedCrewBerths(state: Pick<FleetState, "crew">) {
+  return aboardCrew(state).reduce(
+    (total, crewId) => total + CREW_BERTH_COSTS[crewId],
+    0,
+  );
+}
+
+export function requiredCrewBerthsForRecruitment(
+  state: Pick<FleetState, "crew">,
+  crewId: CrewId,
+) {
+  if (state.crew[crewId] !== "absent") return 0;
+  return Math.max(
+    0,
+    occupiedCrewBerths(state) + CREW_BERTH_COSTS[crewId] - CREW_CAPACITY,
+  );
+}
+
+export function activeRelationshipsForCrew(
+  state: Pick<FleetState, "crew">,
+  crewId: CrewId,
+) {
+  return CREW_RELATIONSHIPS.filter(
+    (relationship) =>
+      (relationship.crew as readonly CrewId[]).includes(crewId) &&
+      relationship.crew.every((memberId) => state.crew[memberId] === "aboard"),
+  );
+}
+
+export type CrewDismissalFollower = {
+  crewId: CrewId;
+  followsCrewId: CrewId;
+  relationshipId: string;
+  relationshipLabel: string;
+};
+
+export type CrewDismissalPreview = {
+  selectedCrewIds: CrewId[];
+  followers: CrewDismissalFollower[];
+  departingCrewIds: CrewId[];
+  freedBerths: number;
+};
+
+export function previewCrewDismissal(
+  state: Pick<FleetState, "crew">,
+  selectedCrewIds: CrewId[],
+): CrewDismissalPreview {
+  const selected = [...new Set(selectedCrewIds)].filter(
+    (crewId) => state.crew[crewId] === "aboard",
+  );
+  const departing = new Set<CrewId>(selected);
+  const followers: CrewDismissalFollower[] = [];
+  const queue = [...selected];
+
+  while (queue.length > 0) {
+    const dismissedCrewId = queue.shift();
+    if (!dismissedCrewId) continue;
+    CREW_RELATIONSHIPS.forEach((relationship) => {
+      if (!("followOnDismissal" in relationship) || !relationship.followOnDismissal) return;
+      if (!(relationship.crew as readonly CrewId[]).includes(dismissedCrewId)) return;
+      const followerId = relationship.crew.find(
+        (crewId) => crewId !== dismissedCrewId,
+      );
+      if (!followerId || state.crew[followerId] !== "aboard" || departing.has(followerId)) {
+        return;
+      }
+      departing.add(followerId);
+      queue.push(followerId);
+      followers.push({
+        crewId: followerId,
+        followsCrewId: dismissedCrewId,
+        relationshipId: relationship.id,
+        relationshipLabel: relationship.label,
+      });
+    });
+  }
+
+  const departingCrewIds = [...departing];
+  return {
+    selectedCrewIds: selected,
+    followers,
+    departingCrewIds,
+    freedBerths: departingCrewIds.reduce(
+      (total, crewId) => total + CREW_BERTH_COSTS[crewId],
+      0,
+    ),
+  };
+}
+
+export type RecruitmentTransferResult = FleetState & {
+  completed: boolean;
+  events: FleetEvent[];
+  dismissedCrewIds: CrewId[];
+  chainCrewIds: CrewId[];
+};
+
+export function completeRecruitmentTransfer(
+  state: FleetState,
+  recruitId: CrewId,
+  selectedCrewIds: CrewId[],
+  context: { scene?: string } = {},
+): RecruitmentTransferResult {
+  const requiredBerths = requiredCrewBerthsForRecruitment(state, recruitId);
+  const preview = previewCrewDismissal(state, selectedCrewIds);
+  if (
+    state.crew[recruitId] !== "absent" ||
+    preview.freedBerths < requiredBerths
+  ) {
+    return {
+      ...state,
+      completed: false,
+      events: [],
+      dismissedCrewIds: [],
+      chainCrewIds: [],
+    };
+  }
+
+  const crew = { ...state.crew };
+  const crewLosses = { ...state.crewLosses };
+  const events: FleetEvent[] = [];
+  const scene = context.scene ?? "未記名港灣";
+  const followerIds = new Set(preview.followers.map((entry) => entry.crewId));
+
+  preview.selectedCrewIds.forEach((crewId) => {
+    crew[crewId] = "departed";
+    crewLosses[crewId] = { causeId: "dismissedForBerth", scene };
+    events.push({
+      type: "crew-departed",
+      crewId,
+      causeId: "dismissedForBerth",
+      text:
+        CREW_CATALOG[crewId].name +
+        "｜為新船員騰出 " +
+        CREW_BERTH_COSTS[crewId] +
+        " 個船位，奉命下船",
+    });
+  });
+
+  preview.followers.forEach((follower) => {
+    crew[follower.crewId] = "departed";
+    crewLosses[follower.crewId] = { causeId: "bondDeparture", scene };
+    events.push({
+      type: "bond-reaction",
+      crewId: follower.crewId,
+      causeId: "bondDeparture",
+      text:
+        follower.relationshipLabel +
+        "｜" +
+        CREW_CATALOG[follower.crewId].name +
+        "拒絕留下，跟著" +
+        CREW_CATALOG[follower.followsCrewId].name +
+        "下船",
+    });
+  });
+
+  crew[recruitId] = "aboard";
+  delete crewLosses[recruitId];
+  events.push({
+    type: "crew-joined",
+    crewId: recruitId,
+    text:
+      CREW_CATALOG[recruitId].name +
+      "佔用 " +
+      CREW_BERTH_COSTS[recruitId] +
+      " 個船位，正式加入船員區",
+  });
+
+  return {
+    crew,
+    cargo: { ...state.cargo },
+    crewLosses,
+    completed: true,
+    events,
+    dismissedCrewIds: preview.selectedCrewIds.filter(
+      (crewId) => !followerIds.has(crewId),
+    ),
+    chainCrewIds: preview.followers.map((entry) => entry.crewId),
+  };
 }
 
 export function occupiedCargoSlots(state: Pick<FleetState, "cargo">) {
@@ -424,13 +719,14 @@ export function applyFleetEffects(
   const loseCrew = (crewIds: CrewId[], causeId: CrewLossCauseId) => {
     crewIds.forEach((crewId) => {
       if (crew[crewId] !== "aboard") return;
-      crew[crewId] = "dead";
+      const departed = CREW_LOSS_CATALOG[causeId].kind === "departed";
+      crew[crewId] = departed ? "departed" : "dead";
       crewLosses[crewId] = {
         causeId,
         scene: context.scene ?? "未記名海域",
       };
       events.push({
-        type: "crew-lost",
+        type: departed ? "crew-departed" : "crew-lost",
         crewId,
         causeId,
         text:
@@ -444,10 +740,31 @@ export function applyFleetEffects(
   effects.forEach((effect) => {
     if (effect.type === "recruit") {
       if (crew[effect.crewId] !== "absent") return;
+      const requiredBerths = requiredCrewBerthsForRecruitment(
+        { crew },
+        effect.crewId,
+      );
+      if (requiredBerths > 0) {
+        events.push({
+          type: "crew-waiting",
+          crewId: effect.crewId,
+          text:
+            CREW_CATALOG[effect.crewId].name +
+            "正在舷梯等待；必須先釋出 " +
+            requiredBerths +
+            " 個船位",
+        });
+        return;
+      }
       crew[effect.crewId] = "aboard";
       events.push({
         type: "crew-joined",
-        text: CREW_CATALOG[effect.crewId].name + "加入船員區",
+        crewId: effect.crewId,
+        text:
+          CREW_CATALOG[effect.crewId].name +
+          "佔用 " +
+          CREW_BERTH_COSTS[effect.crewId] +
+          " 個船位，加入船員區",
       });
       return;
     }
@@ -509,6 +826,19 @@ export function applyFleetEffects(
       type: "item-out",
       text: CARGO_CATALOG[effect.itemId].name + "已消耗",
     });
+  });
+
+  events.forEach((event) => {
+    if (event.type !== "crew-waiting" || !event.crewId) return;
+    if (crew[event.crewId] !== "absent") return;
+    if (requiredCrewBerthsForRecruitment({ crew }, event.crewId) > 0) return;
+    crew[event.crewId] = "aboard";
+    event.type = "crew-joined";
+    event.text =
+      CREW_CATALOG[event.crewId].name +
+      "佔用 " +
+      CREW_BERTH_COSTS[event.crewId] +
+      " 個船位，加入船員區";
   });
 
   return { crew, cargo, crewLosses, events };
@@ -649,7 +979,12 @@ export function normalizeFleetState(value: unknown): FleetState {
   if (crewSource) {
     (Object.keys(CREW_CATALOG) as CrewId[]).forEach((crewId) => {
       const status = crewSource[crewId];
-      if (status === "absent" || status === "aboard" || status === "dead") {
+      if (
+        status === "absent" ||
+        status === "aboard" ||
+        status === "departed" ||
+        status === "dead"
+      ) {
         crew[crewId] = status;
       }
     });
@@ -657,8 +992,16 @@ export function normalizeFleetState(value: unknown): FleetState {
 
   const crewLosses: CrewLossLedger = {};
   (Object.keys(CREW_CATALOG) as CrewId[]).forEach((crewId) => {
-    if (crew[crewId] !== "dead") return;
     const saved = lossSource?.[crewId];
+    if (
+      crew[crewId] === "dead" &&
+      isRecord(saved) &&
+      isCrewLossCauseId(saved.causeId) &&
+      CREW_LOSS_CATALOG[saved.causeId].kind === "departed"
+    ) {
+      crew[crewId] = "departed";
+    }
+    if (crew[crewId] !== "dead" && crew[crewId] !== "departed") return;
     if (isRecord(saved) && isCrewLossCauseId(saved.causeId)) {
       crewLosses[crewId] = {
         causeId: saved.causeId,
@@ -670,7 +1013,10 @@ export function normalizeFleetState(value: unknown): FleetState {
       return;
     }
     crewLosses[crewId] = {
-      causeId: "legacyUnknown",
+      causeId:
+        crew[crewId] === "departed"
+          ? "dismissedForBerth"
+          : "legacyUnknown",
       scene: "舊航程",
     };
   });

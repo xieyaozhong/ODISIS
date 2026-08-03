@@ -42,6 +42,7 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /船員區/);
   assert.match(component, /貨艙區/);
   assert.match(component, /特殊招募/);
+  assert.match(component, /odisis-voyage-v5/);
   assert.match(component, /odisis-voyage-v4/);
   assert.match(component, /odisis-voyage-v3/);
   assert.match(component, /阿格門農支線/);
@@ -56,6 +57,9 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(fleetEngine, /giantHunger/);
   assert.match(fleetEngine, /CREW_LOSS_CATALOG/);
   assert.match(fleetEngine, /buildSurvivorEpilogues/);
+  assert.match(fleetEngine, /CREW_CAPACITY = 9/);
+  assert.match(fleetEngine, /polyphemus: 3/);
+  assert.match(fleetEngine, /CREW_RELATIONSHIPS/);
   assert.match(fleetEngine, /CARGO_CAPACITY = 8/);
   assert.doesNotMatch(component, /describeDelta|choice__deltas|aria-label="數值影響"/);
   assert.doesNotMatch(styles, /choice__deltas/);
@@ -246,6 +250,123 @@ test("marks crew-triggered incidents and renders the ending memorial", async () 
   assert.match(styles, /\.memorial-stele/);
 });
 
+test("migrates v4 saves and persists crew-transfer event types in v5", async () => {
+  const [component, fleetEngine] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("components/fleet-engine.ts", root), "utf8"),
+  ]);
+
+  assert.match(component, /version: 5/);
+  assert.match(component, /const STORAGE_KEY = "odisis-voyage-v5"/);
+  assert.match(component, /const V4_STORAGE_KEY = "odisis-voyage-v4"/);
+  assert.match(component, /\[\s*STORAGE_KEY,\s*V4_STORAGE_KEY,/s);
+  assert.match(component, /removeItem\(V4_STORAGE_KEY\)/);
+  assert.match(component, /pendingRecruitment: PendingRecruitment \| null/);
+  assert.match(component, /pendingRecruitSource/);
+  assert.match(component, /pendingRecruitPhase === "selection"/);
+  assert.match(component, /pendingRecruitPhase === "resolved"/);
+
+  const eventTypeBlock = component.match(
+    /const eventTypes = new Set\(\[[\s\S]+?\]\);/,
+  );
+  assert.ok(eventTypeBlock);
+  for (const eventType of [
+    "crew-waiting",
+    "crew-departed",
+    "bond-reaction",
+  ]) {
+    assert.match(eventTypeBlock[0], new RegExp(`"${eventType}"`));
+  }
+
+  assert.match(fleetEngine, /CrewStatus = "absent" \| "aboard" \| "departed" \| "dead"/);
+  assert.match(fleetEngine, /status === "departed"/);
+  assert.match(fleetEngine, /dismissedForBerth/);
+  assert.match(fleetEngine, /bondDeparture/);
+});
+
+test("renders three accessible fifty-fifty crew conflict choices", async () => {
+  const [component, styles] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("app/globals.css", root), "utf8"),
+  ]);
+
+  const conflictIds = [
+    ...component.matchAll(/kind: "conflict",\s*id: "([^"]+)"/g),
+  ].map((match) => match[1]);
+  assert.deepEqual(conflictIds, [
+    "giant-versus-helmsman",
+    "witch-versus-dissent",
+    "song-versus-order",
+  ]);
+
+  assert.match(component, /<fieldset\s+className="conflict-choice"/);
+  assert.match(component, /<legend>/);
+  assert.match(component, /className="conflict-choice__sides"/);
+  assert.match(component, /className="conflict-choice__side"/);
+  assert.match(component, /data-side=\{sideIndex === 0 \? "left" : "right"\}/);
+  assert.doesNotMatch(
+    component,
+    /aria-label=\{"支持" \+ source\.name \+ "：" \+ side\.label\}/,
+  );
+  assert.match(component, /--left-accent/);
+  assert.match(component, /--right-accent/);
+  assert.match(component, /const activeConflicts = eligibleChoices\.filter/);
+  assert.match(
+    component,
+    /const visibleChoices = activeConflicts\.length > 0\s*\? activeConflicts\s*:\s*eligibleChoices/,
+  );
+  assert.match(component, /const RELATIONSHIP_AFTERMATH/);
+  assert.match(
+    component,
+    /relationshipDisplayLabel\(relationship, state\.flags\)/,
+  );
+  for (const aftermathFlag of [
+    "sidedWithCyclops",
+    "helmsmanBalance",
+    "circeDiscipline",
+    "circeWitnesses",
+    "sirenCommand",
+    "ligeiaAccord",
+  ]) {
+    assert.match(component, new RegExp(`flag: "${aftermathFlag}"`));
+  }
+  assert.match(
+    component,
+    /triggeredBy: "ianthe",\s*visible: \(state\) => canRecruitCrew\(state, "ianthe"\)/,
+  );
+
+  for (const name of [
+    "波呂斐摩斯",
+    "佩里梅德斯",
+    "瑟西",
+    "歐律洛科斯",
+    "利姬亞",
+  ]) {
+    assert.match(component, new RegExp(`支持${name}`));
+  }
+
+  assert.match(
+    styles,
+    /linear-gradient\(90deg,\s*var\(--left-accent\) 0 50%,\s*var\(--right-accent\) 50% 100%\)/s,
+  );
+  const splitColumns = [
+    ...styles.matchAll(
+      /grid-template-columns:\s*minmax\(0, 1fr\)\s+minmax\(0, 1fr\)/g,
+    ),
+  ];
+  assert.ok(splitColumns.length >= 2, "desktop and mobile must both stay split 50:50");
+  assert.match(styles, /\.conflict-choice__side:focus-visible/);
+  assert.match(styles, /\.conflict-choice__versus[\s\S]+?pointer-events:\s*none/);
+
+  const fallenCrewBlock = component.match(
+    /const fallenCrew =[\s\S]+?(?=const departedCrew)/,
+  );
+  assert.ok(fallenCrewBlock);
+  assert.match(fallenCrewBlock[0], /state\.crew\[crewId\] === "dead"/);
+  assert.doesNotMatch(fallenCrewBlock[0], /departed/);
+  assert.match(component, /fallenCrew\.map\(\(crewId\) =>/);
+});
+
 test("reveals each consequence in the current scene before advancing", async () => {
   const [component, choiceFlow] = await Promise.all([
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
@@ -259,7 +380,12 @@ test("reveals each consequence in the current scene before advancing", async () 
   assert.match(component, /continueFromConsequence\(current\)/);
   assert.doesNotMatch(component, /\{state\.lastResult && \(/);
   assert.doesNotMatch(component, /sceneId:\s*outcome\.next/);
-  assert.match(choiceFlow, /if \(current\.pendingConsequence\) return current/);
+  assert.match(
+    choiceFlow,
+    /if \(current\.pendingConsequence \|\| current\.pendingRecruitment\) return current/,
+  );
+  assert.match(choiceFlow, /resolvePendingRecruitment/);
+  assert.match(choiceFlow, /continueFromRecruitment/);
   assert.match(
     choiceFlow,
     /sceneId:\s*current\.pendingConsequence\.nextSceneId/,
