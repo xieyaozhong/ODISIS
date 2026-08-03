@@ -6,6 +6,7 @@ import {
   continueFromConsequence,
   continueFromRecruitment,
   resolvePendingRecruitment,
+  statBacklashFlag,
 } from "../components/choice-flow.ts";
 import {
   CREW_CAPACITY,
@@ -18,7 +19,7 @@ import {
 function createVoyageState(overrides = {}) {
   return {
     sceneId: "s01",
-    stats: { wit: 3, hearts: 3, wrath: 1 },
+    stats: { wit: 5, hearts: 5, wrath: 5 },
     flags: {},
     crew: createInitialCrew(),
     cargo: createInitialCargo(),
@@ -59,7 +60,7 @@ test("applies a choice immediately but stays in the current scene until continue
   const revealed = applyResolvedChoice(initial, resolved, "灰燼之岸");
 
   assert.equal(revealed.sceneId, "s01");
-  assert.deepEqual(revealed.stats, { wit: 4, hearts: 4, wrath: 0 });
+  assert.deepEqual(revealed.stats, { wit: 6, hearts: 6, wrath: 4 });
   assert.equal(revealed.flags.rescuedWounded, true);
   assert.equal(revealed.cargo.rations, 1);
   assert.equal(revealed.crew.antiphus, "dead");
@@ -78,6 +79,7 @@ test("applies a choice immediately but stays in the current scene until continue
     result: "船仍停在原岸，傷者與代價都已被清點。",
     fleetEvents: revealed.pendingConsequence.fleetEvents,
     statChanges: { wit: 1, hearts: 1, wrath: -1 },
+    statBacklashes: [],
     triggeredBy: "ianthe",
   });
   assert.deepEqual(
@@ -140,9 +142,9 @@ test("continues to an ending scene and is a no-op without a pending consequence"
   assert.strictEqual(continueFromConsequence(ending), ending);
 });
 
-test("records actual clamped stat changes instead of the raw requested delta", () => {
+test("keeps all voyage stats within the expanded 0-10 range", () => {
   const initial = createVoyageState({
-    stats: { wit: 5, hearts: 1, wrath: 6 },
+    stats: { wit: 8, hearts: 2, wrath: 6 },
   });
   const revealed = applyResolvedChoice(
     initial,
@@ -150,17 +152,141 @@ test("records actual clamped stat changes instead of the raw requested delta", (
       nextSceneId: "s02",
       choiceLabel: "把命運推到邊界",
       result: "每項能力都停在旅程容許的界線。",
-      delta: { wit: 9, hearts: -9, wrath: 3 },
+      delta: { wit: 1, hearts: -1, wrath: 3 },
     },
     "界線",
   );
 
-  assert.deepEqual(revealed.stats, { wit: 6, hearts: 0, wrath: 6 });
+  assert.deepEqual(revealed.stats, { wit: 9, hearts: 1, wrath: 9 });
   assert.deepEqual(revealed.pendingConsequence.statChanges, {
     wit: 1,
     hearts: -1,
-    wrath: 0,
+    wrath: 3,
   });
+  assert.deepEqual(revealed.pendingConsequence.statBacklashes, []);
+});
+
+test("fires a serializable backlash at either extreme, applies its penalty, and resets to baseline", () => {
+  const initial = createVoyageState({
+    stats: { wit: 9, hearts: 1, wrath: 4 },
+  });
+  const revealed = applyResolvedChoice(
+    initial,
+    {
+      nextSceneId: "s02",
+      choiceLabel: "push both limits",
+      result: "the voyage recoils",
+      delta: { wit: 8, hearts: -8, wrath: 1 },
+    },
+    "the narrow sea",
+  );
+
+  assert.deepEqual(revealed.stats, { wit: 3, hearts: 5, wrath: 7 });
+  assert.deepEqual(revealed.pendingConsequence.statChanges, {
+    wit: -6,
+    hearts: 4,
+    wrath: 3,
+  });
+  assert.deepEqual(revealed.pendingConsequence.statBacklashes, [
+    {
+      type: "stat-backlash",
+      stat: "wit",
+      extreme: "maximum",
+      reachedValue: 10,
+      resetValue: 5,
+      penaltyStat: "wrath",
+      penaltyAmount: 2,
+      flag: statBacklashFlag("wit"),
+    },
+    {
+      type: "stat-backlash",
+      stat: "hearts",
+      extreme: "minimum",
+      reachedValue: 0,
+      resetValue: 5,
+      penaltyStat: "wit",
+      penaltyAmount: -2,
+      flag: statBacklashFlag("hearts"),
+    },
+  ]);
+  assert.equal(revealed.flags[statBacklashFlag("wit")], true);
+  assert.equal(revealed.flags[statBacklashFlag("hearts")], true);
+  assert.equal(JSON.parse(JSON.stringify(revealed)).stats.wit, 3);
+});
+
+test("can trigger the same stat again on a later choice but only once per choice", () => {
+  const first = applyResolvedChoice(
+    createVoyageState({ stats: { wit: 9, hearts: 1, wrath: 5 } }),
+    {
+      nextSceneId: "s02",
+      choiceLabel: "first limits",
+      result: "two limits answer",
+      delta: { wit: 1, hearts: -1 },
+    },
+    "first sea",
+  );
+  const ready = continueFromConsequence(first);
+  const second = applyResolvedChoice(
+    ready,
+    {
+      nextSceneId: "s03",
+      choiceLabel: "test the limits again",
+      result: "the same limits answer again",
+      delta: { wit: 99, hearts: -99 },
+    },
+    "second sea",
+  );
+
+  assert.deepEqual(second.stats, { wit: 3, hearts: 5, wrath: 9 });
+  assert.deepEqual(second.pendingConsequence.statBacklashes, [
+    {
+      type: "stat-backlash",
+      stat: "wit",
+      extreme: "maximum",
+      reachedValue: 10,
+      resetValue: 5,
+      penaltyStat: "wrath",
+      penaltyAmount: 2,
+      flag: statBacklashFlag("wit"),
+    },
+    {
+      type: "stat-backlash",
+      stat: "hearts",
+      extreme: "minimum",
+      reachedValue: 0,
+      resetValue: 5,
+      penaltyStat: "wit",
+      penaltyAmount: -2,
+      flag: statBacklashFlag("hearts"),
+    },
+  ]);
+  assert.deepEqual(second.pendingConsequence.statChanges, {
+    wit: 0,
+    hearts: 0,
+    wrath: 2,
+  });
+});
+
+test("chains a backlash caused by another stat while keeping every applied penalty", () => {
+  const revealed = applyResolvedChoice(
+    createVoyageState({ stats: { wit: 9, hearts: 5, wrath: 8 } }),
+    {
+      nextSceneId: "s02",
+      choiceLabel: "force a chain",
+      result: "one extreme drives another",
+      delta: { wit: 1 },
+    },
+    "chain sea",
+  );
+
+  assert.deepEqual(revealed.stats, { wit: 5, hearts: 3, wrath: 5 });
+  assert.deepEqual(
+    revealed.pendingConsequence.statBacklashes.map(({ stat, extreme }) => ({ stat, extreme })),
+    [
+      { stat: "wit", extreme: "maximum" },
+      { stat: "wrath", extreme: "maximum" },
+    ],
+  );
 });
 
 test("holds a full-roster recruit through selection, resolution, and the next scene", () => {
@@ -182,7 +308,7 @@ test("holds a full-roster recruit through selection, resolution, and the next sc
   const revealed = applyResolvedChoice(initial, recruitChoice, "海神之女的條件");
   assert.equal(revealed.sceneId, "s01");
   assert.equal(revealed.crew.eidothea, "absent");
-  assert.deepEqual(revealed.stats, { wit: 4, hearts: 4, wrath: 1 });
+  assert.deepEqual(revealed.stats, { wit: 6, hearts: 6, wrath: 5 });
   assert.equal(revealed.flags.eidotheaCrew, true);
   assert.equal(revealed.cargo.rations, 1);
   assert.equal(revealed.cargo.tideShell, 1);
