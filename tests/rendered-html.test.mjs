@@ -15,6 +15,7 @@ const EVENT_ART_FILES = [
   "crew-rivalry.png",
   "giant-hunger.png",
   "proteus-egypt.png",
+  "pylos-oar.png",
 ];
 
 test("exports a complete Odyssey game shell", async () => {
@@ -41,9 +42,11 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /船員區/);
   assert.match(component, /貨艙區/);
   assert.match(component, /特殊招募/);
+  assert.match(component, /odisis-voyage-v4/);
   assert.match(component, /odisis-voyage-v3/);
   assert.match(component, /阿格門農支線/);
   assert.match(component, /普洛透斯支線/);
+  assert.match(component, /皮洛斯支線/);
   assert.match(component, /弔念者石碑/);
   assert.match(component, /倖存者尾聲/);
   assert.match(fleetEngine, /polyphemus/);
@@ -90,7 +93,7 @@ test("keeps every branch connected to a real scene", async () => {
     ...component.matchAll(/next: "([a-z]+\d+)"/g),
   ].map((match) => match[1]);
 
-  assert.equal(sceneKeys.size, 43);
+  assert.equal(sceneKeys.size, 48);
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("s")).sort(),
     Array.from({ length: 23 }, (_, index) =>
@@ -113,6 +116,10 @@ test("keeps every branch connected to a real scene", async () => {
     [...sceneKeys].filter((key) => key.startsWith("ci")).sort(),
     ["ci01", "ci02", "ci03", "ci04", "ci05"],
   );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("py")).sort(),
+    ["py01", "py02", "py03", "py04", "py05"],
+  );
   assert.deepEqual(nextTargets.filter((target) => !sceneKeys.has(target)), []);
 
   for (const target of ["ag01", "ag02", "ag03", "ag04", "ag05", "s03"]) {
@@ -121,7 +128,28 @@ test("keeps every branch connected to a real scene", async () => {
   for (const target of ["pr01", "pr02", "pr03", "pr04", "pr05", "ci02", "ci03", "ci04", "ci05"]) {
     assert.match(component, new RegExp(`next: "${target}"`));
   }
+  for (const target of ["py01", "py02", "py03", "py04", "py05", "s18"]) {
+    assert.match(component, new RegExp(`next: "${target}"`));
+  }
   assert.match(component, /return hasCrew\(state, "cassandra"\) \? "ci01" : "s03"/);
+
+  const sceneMatches = [...component.matchAll(/^  ([a-z]+\d+): \{/gm)];
+  const sceneBlocks = new Map();
+  sceneMatches.forEach((sceneMatch, index) => {
+    const start = sceneMatch.index;
+    const end = sceneMatches[index + 1]?.index ?? component.indexOf("\n};", start);
+    sceneBlocks.set(sceneMatch[1], component.slice(start, end));
+  });
+  const literalTargets = (sceneId) => [
+    ...sceneBlocks.get(sceneId).matchAll(/next: "([a-z]+\d+)"/g),
+  ].map((match) => match[1]);
+
+  assert.ok(literalTargets("s17").includes("py01"));
+  assert.deepEqual([...new Set(literalTargets("py01"))], ["py02"]);
+  assert.deepEqual([...new Set(literalTargets("py02"))], ["py03"]);
+  assert.deepEqual([...new Set(literalTargets("py03"))], ["py04"]);
+  assert.deepEqual([...new Set(literalTargets("py04"))], ["py05"]);
+  assert.deepEqual([...new Set(literalTargets("py05"))], ["s18"]);
 });
 
 test("requires a concrete cause for every crew loss effect", async () => {
@@ -140,7 +168,7 @@ test("requires a concrete cause for every crew loss effect", async () => {
   );
 });
 
-test("assigns unique, readable event art metadata to all 43 scenes", async () => {
+test("assigns unique, readable event art metadata to all 48 scenes", async () => {
   const component = await readFile(
     new URL("components/OdysseyGame.tsx", root),
     "utf8",
@@ -167,15 +195,15 @@ test("assigns unique, readable event art metadata to all 43 scenes", async () =>
     });
   });
 
-  assert.equal(artByScene.size, 43);
+  assert.equal(artByScene.size, 48);
   const art = [...artByScene.values()];
   assert.deepEqual(
     [...new Set(art.map((entry) => entry.file))].sort(),
     [...EVENT_ART_FILES].sort(),
   );
-  assert.equal(new Set(art.map((entry) => entry.caption)).size, 43);
-  assert.equal(new Set(art.map((entry) => entry.sigil)).size, 43);
-  assert.equal(new Set(art.map((entry) => entry.focal)).size, 43);
+  assert.equal(new Set(art.map((entry) => entry.caption)).size, artByScene.size);
+  assert.equal(new Set(art.map((entry) => entry.sigil)).size, artByScene.size);
+  assert.equal(new Set(art.map((entry) => entry.focal)).size, artByScene.size);
   art.forEach((entry) => {
     assert.match(entry.caption, /[\u3400-\u9fff]/);
     assert.match(entry.sigil, /^[\u3400-\u9fff]{1,2}$/);
@@ -216,4 +244,25 @@ test("marks crew-triggered incidents and renders the ending memorial", async () 
   assert.match(styles, /\.story-card--crew-triggered/);
   assert.match(styles, /\.choice--crew-triggered/);
   assert.match(styles, /\.memorial-stele/);
+});
+
+test("reveals each consequence in the current scene before advancing", async () => {
+  const [component, choiceFlow] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("components/choice-flow.ts", root), "utf8"),
+  ]);
+
+  assert.match(component, /applyResolvedChoice/);
+  assert.match(component, /continueFromConsequence/);
+  assert.match(component, /state\.pendingConsequence\.result/);
+  assert.match(component, /state\.pendingConsequence\.fleetEvents/);
+  assert.match(component, /continueFromConsequence\(current\)/);
+  assert.doesNotMatch(component, /\{state\.lastResult && \(/);
+  assert.doesNotMatch(component, /sceneId:\s*outcome\.next/);
+  assert.match(choiceFlow, /if \(current\.pendingConsequence\) return current/);
+  assert.match(
+    choiceFlow,
+    /sceneId:\s*current\.pendingConsequence\.nextSceneId/,
+  );
+  assert.match(choiceFlow, /pendingConsequence:\s*null/);
 });
