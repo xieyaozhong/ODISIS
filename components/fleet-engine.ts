@@ -1,4 +1,5 @@
 export type CrewStatus = "absent" | "aboard" | "dead";
+export type EndingId = "e1" | "e2" | "e3" | "e4" | "e5";
 
 export type CrewProfile = {
   name: string;
@@ -98,10 +99,52 @@ export const CREW_CATALOG = {
     trait: "從不向旅人追問不願說的過去",
     sigil: "航",
   },
+  cassandra: {
+    name: "卡珊德拉",
+    role: "先見者",
+    origin: "特洛伊",
+    kind: "mortal",
+    trait: "總能看見代價，卻從未被允許決定誰相信她",
+    sigil: "兆",
+  },
 } as const satisfies Record<string, CrewProfile>;
 
 export type CrewId = keyof typeof CREW_CATALOG;
 export type CrewRoster = Record<CrewId, CrewStatus>;
+
+export const CREW_LOSS_CATALOG = {
+  legacyUnknown: { kind: "unknown", label: "舊航程紀錄未載明" },
+  winterWave: { kind: "death", label: "被冬季外海的第一道巨浪捲走" },
+  lotusFire: { kind: "death", label: "為救人衝入燃燒的蓮花田，遭濃煙吞沒" },
+  lotusStay: { kind: "departed", label: "自願留在食蓮者之島，從此沒有返航" },
+  cyclopsCave: { kind: "death", label: "在獨眼巨人的洞穴裡遭波呂斐摩斯殺害" },
+  defiedRite: { kind: "death", label: "倉促離開祭岸時，被失控纜繩拖入海中" },
+  falseBeacon: { kind: "death", label: "受卡菲里斯偽燈誤導，撞礁後溺亡" },
+  stormParting: { kind: "missing", label: "與阿格門農王船競帆時遭暴風捲走" },
+  argiveRescue: { kind: "death", label: "拖救邁錫尼破船時，被崩斷纜索擊落入海" },
+  flogging: { kind: "death", label: "死於甲板鞭刑造成的傷勢" },
+  sweptOverboard: { kind: "missing", label: "船長獨掌舵輪時，在亂風中墜海失蹤" },
+  laestrygonianHarbor: { kind: "missing", label: "割斷纜繩撤退時，被留在食人巨人的港灣" },
+  circeClash: { kind: "death", label: "死於刀劍與瑟西咒術正面衝突" },
+  abandonedAsSwine: { kind: "departed", label: "以豬身遭遺棄在瑟西島上" },
+  elpenorFall: { kind: "death", label: "酒後從瑟西宮殿屋頂墜落" },
+  sirenShore: { kind: "death", label: "繩索鬆脫後被賽蓮歌聲引向白骨岸" },
+  scylla: { kind: "death", label: "通過海峽時被六首海怪斯庫拉攫走" },
+  charybdis: { kind: "missing", label: "船尾遭卡律布狄斯吞沒後失蹤" },
+  starvation: { kind: "death", label: "困在太陽神之島的暴雨中飢餓而死" },
+  thunderWreck: { kind: "death", label: "太陽神降下雷霆擊碎船隊後溺亡" },
+  untreatedWound: { kind: "death", label: "返航途中舊傷惡化，傷重不治" },
+  nightRaid: { kind: "death", label: "夜襲伊薩卡宮殿時中箭陣亡" },
+  ithacaDuel: { kind: "death", label: "伊薩卡廣場單挑爆發混戰時陣亡" },
+  palaceAssault: { kind: "death", label: "黎明前強攻宮門時陣亡" },
+} as const;
+
+export type CrewLossCauseId = keyof typeof CREW_LOSS_CATALOG;
+export type CrewLossRecord = {
+  causeId: CrewLossCauseId;
+  scene: string;
+};
+export type CrewLossLedger = Partial<Record<CrewId, CrewLossRecord>>;
 
 export type CargoProfile = {
   name: string;
@@ -189,6 +232,18 @@ export const CARGO_CATALOG = {
     description: "從婚床樹根削下的木環。它記得伊薩卡，也記得誰真正回家。",
     sigil: "木",
   },
+  atreusSeal: {
+    name: "阿特柔斯獅印",
+    kind: "王印",
+    description: "阿格門農艦隊的通行信物，也證明兩位王曾在返航前共同立誓。",
+    sigil: "獅",
+  },
+  cassandraThread: {
+    name: "卡珊德拉紅線",
+    kind: "預兆",
+    description: "紅線打著浴池、獵網與雙刃斧三個結；沒有人能再說那只是裝飾。",
+    sigil: "兆",
+  },
 } as const satisfies Record<string, CargoProfile>;
 
 export type ItemId = keyof typeof CARGO_CATALOG;
@@ -197,17 +252,25 @@ export type CargoHold = Partial<Record<ItemId, number>>;
 export type FleetState = {
   crew: CrewRoster;
   cargo: CargoHold;
+  crewLosses: CrewLossLedger;
 };
 
 export type FleetEvent = {
   type: "crew-joined" | "crew-lost" | "item-in" | "item-out" | "cargo-full";
   text: string;
+  crewId?: CrewId;
+  causeId?: CrewLossCauseId;
 };
 
 export type FleetEffect =
   | { type: "recruit"; crewId: CrewId }
-  | { type: "kill"; crewIds: CrewId[] }
-  | { type: "casualties"; count: number; candidates?: CrewId[] }
+  | { type: "kill"; crewIds: CrewId[]; causeId: CrewLossCauseId }
+  | {
+      type: "casualties";
+      count: number;
+      candidates?: CrewId[];
+      causeId: CrewLossCauseId;
+    }
   | { type: "item"; itemId: ItemId; amount: number }
   | { type: "clearCargo" };
 
@@ -220,11 +283,24 @@ const CASUALTY_ORDER: CrewId[] = [
   "perimedes",
   "polites",
   "eurylocus",
+  "cassandra",
   "ianthe",
   "nausithous",
   "ligeia",
   "polyphemus",
   "circe",
+];
+
+export const MORTAL_CREW_IDS: CrewId[] = [
+  "eurylocus",
+  "polites",
+  "perimedes",
+  "elpenor",
+  "eurybates",
+  "antiphus",
+  "ianthe",
+  "nausithous",
+  "cassandra",
 ];
 
 export function createInitialCrew(): CrewRoster {
@@ -240,11 +316,16 @@ export function createInitialCrew(): CrewRoster {
     circe: "absent",
     ligeia: "absent",
     nausithous: "absent",
+    cassandra: "absent",
   };
 }
 
 export function createInitialCargo(): CargoHold {
   return { rations: 2, trojanEmber: 1 };
+}
+
+export function createInitialCrewLosses(): CrewLossLedger {
+  return {};
 }
 
 export function isCrewId(value: unknown): value is CrewId {
@@ -255,21 +336,25 @@ export function isItemId(value: unknown): value is ItemId {
   return typeof value === "string" && value in CARGO_CATALOG;
 }
 
-export function hasCrew(state: FleetState, crewId: CrewId) {
+export function isCrewLossCauseId(value: unknown): value is CrewLossCauseId {
+  return typeof value === "string" && value in CREW_LOSS_CATALOG;
+}
+
+export function hasCrew(state: Pick<FleetState, "crew">, crewId: CrewId) {
   return state.crew[crewId] === "aboard";
 }
 
-export function hasItem(state: FleetState, itemId: ItemId, amount = 1) {
+export function hasItem(state: Pick<FleetState, "cargo">, itemId: ItemId, amount = 1) {
   return (state.cargo[itemId] ?? 0) >= amount;
 }
 
-export function aboardCrew(state: FleetState) {
+export function aboardCrew(state: Pick<FleetState, "crew">) {
   return (Object.keys(CREW_CATALOG) as CrewId[]).filter(
     (crewId) => state.crew[crewId] === "aboard",
   );
 }
 
-export function occupiedCargoSlots(state: FleetState) {
+export function occupiedCargoSlots(state: Pick<FleetState, "cargo">) {
   return (Object.keys(CARGO_CATALOG) as ItemId[]).filter(
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   ).length;
@@ -278,18 +363,29 @@ export function occupiedCargoSlots(state: FleetState) {
 export function applyFleetEffects(
   state: FleetState,
   effects: FleetEffect[] = [],
+  context: { scene?: string } = {},
 ): FleetState & { events: FleetEvent[] } {
   const crew = { ...state.crew };
   const cargo = { ...state.cargo };
+  const crewLosses = { ...state.crewLosses };
   const events: FleetEvent[] = [];
 
-  const loseCrew = (crewIds: CrewId[]) => {
+  const loseCrew = (crewIds: CrewId[], causeId: CrewLossCauseId) => {
     crewIds.forEach((crewId) => {
       if (crew[crewId] !== "aboard") return;
       crew[crewId] = "dead";
+      crewLosses[crewId] = {
+        causeId,
+        scene: context.scene ?? "未記名海域",
+      };
       events.push({
         type: "crew-lost",
-        text: CREW_CATALOG[crewId].name + "殞落，從船員區除名",
+        crewId,
+        causeId,
+        text:
+          CREW_CATALOG[crewId].name +
+          "｜" +
+          CREW_LOSS_CATALOG[causeId].label,
       });
     });
   };
@@ -306,7 +402,7 @@ export function applyFleetEffects(
     }
 
     if (effect.type === "kill") {
-      loseCrew(effect.crewIds);
+      loseCrew(effect.crewIds, effect.causeId);
       return;
     }
 
@@ -315,7 +411,7 @@ export function applyFleetEffects(
       const victims = pool
         .filter((crewId) => crew[crewId] === "aboard")
         .slice(0, Math.max(0, effect.count));
-      loseCrew(victims);
+      loseCrew(victims, effect.causeId);
       return;
     }
 
@@ -364,7 +460,115 @@ export function applyFleetEffects(
     });
   });
 
-  return { crew, cargo, events };
+  return { crew, cargo, crewLosses, events };
+}
+
+const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
+  eurylocus: {
+    e1: "回到港口議事席，專門質疑國王的遠航命令；伊薩卡第一次把反對寫進航海法。",
+    e2: "在第一個冬天交回短劍，拒絕成為血色王座的近衛，夜裡獨自離港。",
+    e3: "召集船員第一次在沒有船長時表決，接過臨時船長的位置，帶船向東。",
+    e4: "抱住碎舵漂過三日，最後被商船救起；他餘生只說海沒有承認任何王。",
+    e5: "成為歸航議會的反對席，任何戰爭都必須先由他讀出船員可能付出的代價。",
+  },
+  polites: {
+    e1: "不再替國王尋找可掠奪的海岸，轉而帶領失蹤船隻的搜救隊。",
+    e2: "在宮殿陰影裡守了一季，最終把盔甲掛在城門，回到沒有旗幟的鄉村。",
+    e3: "從卡呂普索島北岸找到一股向東的暖流，成為無王返航的第一名斥候。",
+    e4: "抓住一塊刻有伊薩卡字樣的船板獲救，卻再也不替英雄探查陌生島嶼。",
+    e5: "負責陌生海岸與救援航線，規定斥候永遠可以拒絕船長的第二次登岸命令。",
+  },
+  perimedes: {
+    e1: "在港邊開設航海學堂，把暗流與回頭風教給從未上過戰場的孩子。",
+    e2: "趁血洗後的退潮駛走最後一艘黑船，終身沒有再進伊薩卡港。",
+    e3: "依星位與浪重重畫歸途，多年後把一艘沒有國王的船帶回伊薩卡。",
+    e4: "以斷槳撐過漩渦，獲救後將海神收債的精確潮時刻在港牆上。",
+    e5: "與瑙西托奧斯共同建立航海學校，讓舵手的判斷可以推翻王的衝動。",
+  },
+  elpenor: {
+    e1: "活著走下桅杆後成為造船匠，所有新船都替最年輕的水手留下安全繩。",
+    e2: "拒絕在染血的宮殿屋頂守望，拆下自己的梯子，跟商隊離開伊薩卡。",
+    e3: "用女神島上的杉木重造主桅，讓同伴有一艘能離開永生誘惑的船。",
+    e4: "在雷光中抱緊斷桅奇蹟生還，從此每一根桅木都刻上失蹤者姓名。",
+    e5: "主管船塢安全，禁止任何船長讓醉酒或疲憊的少年獨自值夜。",
+  },
+  eurybates: {
+    e1: "寫下沒有刪去失敗者的航海誌，並把副本放進港口公庫供所有人查閱。",
+    e2: "拒絕替王座撰寫無瑕勝利史，把空白卷軸留在血跡旁後離去。",
+    e3: "帶走完整航海誌返鄉，讓佩涅洛佩知道奧德修斯是自己選擇留下。",
+    e4: "把航海誌封進油布浮箱；他獲救後，第一件事是補上沉船者的最後一頁。",
+    e5: "成為歸航議會書記，每一項徵糧、出航與戰爭都必須留下船員署名。",
+  },
+  antiphus: {
+    e1: "把戰弓改成港口救生索發射器，教年輕弓手先救落水者、再瞄準敵人。",
+    e2: "在最後一次屠殺後折斷弓臂，帶著家人搬到王權箭程之外。",
+    e3: "用僅剩的箭獵食養活造筏隊，直到所有人都能離開女神的海岸。",
+    e4: "靠一支纏住漂木的箭索存活；返鄉後再也沒有把箭頭指向人。",
+    e5: "負責海岸防衛，但任何放箭命令都必須由三名非軍人共同簽署。",
+  },
+  ianthe: {
+    e1: "在港口開設醫舍，用白蓮苦鹽治療失眠、戰傷與不願被遺忘的人。",
+    e2: "替敵我雙方包紮到血乾，天亮前帶著藥箱離開王宮與新的戰爭。",
+    e3: "讓造筏隊熬過傷口與飢餓；她不保證船長回來，只保證活人能回去。",
+    e4: "以蓮鹽維持清醒抓住浮木，被漁船救起後建立沉船者醫舍。",
+    e5: "與瑟西共同主持港口醫舍，醫療不再依照王、奴隸或外鄉人的身分排序。",
+  },
+  polyphemus: {
+    e1: "住在伊薩卡北崖牧羊，以巨石築起防波堤，始終不踏進王宮。",
+    e2: "折斷受封長矛，在血乾以前離開港口，回到只聽得見羊鈴的海崖。",
+    e3: "一肩推開困住木筏的礁石，把凡人送離女神島，自己沿海床步行遠去。",
+    e4: "父親的浪把他送回礁島；他沒有再請求復仇，只替沉船者堆起石塚。",
+    e5: "為港口築成巨石防波堤，並在議會保留一個從前被叫作怪物的席位。",
+  },
+  circe: {
+    e1: "治癒最後一批傷者後返回埃埃亞島，此後每年送來一箱沒有附帶咒語的藥草。",
+    e2: "在大廳血跡凝固前化作海鳥離船，從此不再替奧德修斯解任何咒。",
+    e3: "解開卡呂普索籠罩海岸的迷霧，替船員指出一條不需要永生也能離開的路。",
+    e4: "化作海鳥飛出浪牆，銜走一片銘名桅木，讓死者仍有東西抵達岸上。",
+    e5: "與伊安瑟建立港口醫舍，並把變形術只用在防止瘟疫蔓延的動物身上。",
+  },
+  ligeia: {
+    e1: "住進潮汐塔，把死者姓名唱成入港歌；她的聲音第一次使人靠岸而非觸礁。",
+    e2: "在血乾以前跳回海裡，此後每逢伊薩卡戰船出港，海面便完全無歌。",
+    e3: "唱出只有舵手聽得見的回流，帶領無王之船穿過卡呂普索島外的霧。",
+    e4: "回到海中，從此不唱誘惑，只在暴風夜逐一唱出沉船者的名字。",
+    e5: "主持潮汐塔，將賽蓮歌譜變成所有漁民都能讀懂的公共海圖。",
+  },
+  nausithous: {
+    e1: "完成最後一次護航後建立費埃克斯—伊薩卡航線，讓兩座港口每月互通消息。",
+    e2: "載走不願效忠血色王座的家眷，將他們安全送往費埃克斯人的海岸。",
+    e3: "接下船舵，依費埃克斯人的無星航法，把沒有國王的船送回伊薩卡。",
+    e4: "乘船尾殘片穿過浪牆，獲救後封存那條航線，不再讓任何船追逐神怒。",
+    e5: "與佩里梅德斯共同建立航海學校，也成為伊薩卡第一位外鄉議員。",
+  },
+  cassandra: {
+    e1: "在議事場得到公開席位；她的警告第一次被完整記錄，也第一次能改變決定。",
+    e2: "拒絕替血色王座祝福，把紅線繫在宮門，帶著願意相信她的人離城。",
+    e3: "沒有承諾奧德修斯會回來，只準確指出船員能回家的風，然後親自登船。",
+    e4: "以紅線綁住漂木生還；那條線先於她漂上伊薩卡，成為第一則可信的噩耗。",
+    e5: "取得『警告未被完整聽完前不得表決』的權利，成為歸航議會的先見席。",
+  },
+};
+
+export type SurvivorEpilogue = {
+  crewId: CrewId;
+  name: string;
+  role: string;
+  sigil: string;
+  text: string;
+};
+
+export function buildSurvivorEpilogues(
+  state: Pick<FleetState, "crew">,
+  endingId: EndingId,
+): SurvivorEpilogue[] {
+  return aboardCrew(state).map((crewId) => ({
+    crewId,
+    name: CREW_CATALOG[crewId].name,
+    role: CREW_CATALOG[crewId].role,
+    sigil: CREW_CATALOG[crewId].sigil,
+    text: CREW_EPILOGUES[crewId][endingId],
+  }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -374,10 +578,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function normalizeFleetState(value: unknown): FleetState {
   const initialCrew = createInitialCrew();
   const initialCargo = createInitialCargo();
-  if (!isRecord(value)) return { crew: initialCrew, cargo: initialCargo };
+  const initialLosses = createInitialCrewLosses();
+  if (!isRecord(value)) {
+    return { crew: initialCrew, cargo: initialCargo, crewLosses: initialLosses };
+  }
 
   const crewSource = isRecord(value.crew) ? value.crew : null;
   const cargoSource = isRecord(value.cargo) ? value.cargo : null;
+  const lossSource = isRecord(value.crewLosses) ? value.crewLosses : null;
 
   const crew = crewSource ? { ...initialCrew } : initialCrew;
   if (crewSource) {
@@ -389,14 +597,34 @@ export function normalizeFleetState(value: unknown): FleetState {
     });
   }
 
+  const crewLosses: CrewLossLedger = {};
+  (Object.keys(CREW_CATALOG) as CrewId[]).forEach((crewId) => {
+    if (crew[crewId] !== "dead") return;
+    const saved = lossSource?.[crewId];
+    if (isRecord(saved) && isCrewLossCauseId(saved.causeId)) {
+      crewLosses[crewId] = {
+        causeId: saved.causeId,
+        scene:
+          typeof saved.scene === "string" && saved.scene.trim()
+            ? saved.scene.slice(0, 80)
+            : "未記名海域",
+      };
+      return;
+    }
+    crewLosses[crewId] = {
+      causeId: "legacyUnknown",
+      scene: "舊航程",
+    };
+  });
+
   const cargo: CargoHold = cargoSource ? {} : initialCargo;
   if (cargoSource) {
     Object.entries(cargoSource).forEach(([itemId, amount]) => {
       if (!isItemId(itemId) || typeof amount !== "number" || amount <= 0) return;
-      if (occupiedCargoSlots({ crew, cargo }) >= CARGO_CAPACITY) return;
+      if (occupiedCargoSlots({ cargo }) >= CARGO_CAPACITY) return;
       cargo[itemId] = Math.floor(amount);
     });
   }
 
-  return { crew, cargo };
+  return { crew, cargo, crewLosses };
 }
