@@ -1,5 +1,6 @@
 export type CrewStatus = "absent" | "aboard" | "dead";
 export type EndingId = "e1" | "e2" | "e3" | "e4" | "e5";
+export type HexColor = `#${string}`;
 
 export type CrewProfile = {
   name: string;
@@ -8,6 +9,7 @@ export type CrewProfile = {
   kind: "mortal" | "mythic";
   trait: string;
   sigil: string;
+  accent: HexColor;
 };
 
 export const CREW_CATALOG = {
@@ -18,6 +20,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "敢在眾人沉默時質疑船長",
     sigil: "副",
+    accent: "#B87752",
   },
   polites: {
     name: "波呂忒斯",
@@ -26,6 +29,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "總是第一個踏上陌生海岸",
     sigil: "斥",
+    accent: "#D1A85B",
   },
   perimedes: {
     name: "佩里梅德斯",
@@ -34,6 +38,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "能從浪的重量辨認暗流",
     sigil: "舵",
+    accent: "#4E91A3",
   },
   elpenor: {
     name: "埃爾佩諾",
@@ -42,6 +47,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "最年輕，也最不怕爬上斷桅",
     sigil: "桅",
+    accent: "#8CA6B8",
   },
   eurybates: {
     name: "歐律巴忒斯",
@@ -50,6 +56,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "記得每一道命令由誰付出代價",
     sigil: "令",
+    accent: "#A789C4",
   },
   antiphus: {
     name: "安提福斯",
@@ -58,6 +65,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "在搖晃甲板上仍能射中繩結",
     sigil: "弓",
+    accent: "#C86D63",
   },
   ianthe: {
     name: "伊安瑟",
@@ -66,14 +74,16 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "能把遺忘調成救命的藥",
     sigil: "醫",
+    accent: "#5BAE8B",
   },
   polyphemus: {
     name: "波呂斐摩斯",
     role: "獨眼守衛",
     origin: "巨人島",
     kind: "mythic",
-    trait: "一人便能替整艘船拉住風暴",
+    trait: "佔去三排槳位、吃雙份口糧，卻能替整艘船擋住落石與風暴",
     sigil: "眼",
+    accent: "#9A7449",
   },
   circe: {
     name: "瑟西",
@@ -82,6 +92,7 @@ export const CREW_CATALOG = {
     kind: "mythic",
     trait: "能看見人心在變成野獸前的模樣",
     sigil: "巫",
+    accent: "#B45A87",
   },
   ligeia: {
     name: "利姬亞",
@@ -90,6 +101,7 @@ export const CREW_CATALOG = {
     kind: "mythic",
     trait: "她的歌既是誘惑，也是潮汐圖",
     sigil: "歌",
+    accent: "#4F8BD6",
   },
   nausithous: {
     name: "瑙西托奧斯",
@@ -98,6 +110,7 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "從不向旅人追問不願說的過去",
     sigil: "航",
+    accent: "#61AFC0",
   },
   cassandra: {
     name: "卡珊德拉",
@@ -106,6 +119,16 @@ export const CREW_CATALOG = {
     kind: "mortal",
     trait: "總能看見代價，卻從未被允許決定誰相信她",
     sigil: "兆",
+    accent: "#C64D5F",
+  },
+  eidothea: {
+    name: "伊多忒亞",
+    role: "海潮嚮導",
+    origin: "法羅斯島",
+    kind: "mythic",
+    trait: "知曉如何逼善變的普洛透斯說出唯一不變的航路",
+    sigil: "潮",
+    accent: "#42B8A8",
   },
 } as const satisfies Record<string, CrewProfile>;
 
@@ -137,6 +160,13 @@ export const CREW_LOSS_CATALOG = {
   nightRaid: { kind: "death", label: "夜襲伊薩卡宮殿時中箭陣亡" },
   ithacaDuel: { kind: "death", label: "伊薩卡廣場單挑爆發混戰時陣亡" },
   palaceAssault: { kind: "death", label: "黎明前強攻宮門時陣亡" },
+  deckRivalry: { kind: "death", label: "因爭風吃醋引發甲板決鬥，遭短劍刺死" },
+  giantHunger: { kind: "death", label: "糧食耗盡後，被飢餓的波呂斐摩斯吞食" },
+  witchPanic: { kind: "death", label: "誤認瑟西正在施咒，恐慌推擠中墜海溺亡" },
+  sirenRivalry: { kind: "death", label: "為爭奪利姬亞的歌聲在甲板械鬥中喪命" },
+  shapeshifterPanic: { kind: "missing", label: "目睹普洛透斯變形後驚逃，跌入霧海失蹤" },
+  proteusTrial: { kind: "death", label: "壓制普洛透斯時未能撐過獅爪與海蛇變形" },
+  pharosStarvation: { kind: "death", label: "受困法羅斯島，糧秣耗盡後飢餓而死" },
 } as const;
 
 export type CrewLossCauseId = keyof typeof CREW_LOSS_CATALOG;
@@ -244,6 +274,18 @@ export const CARGO_CATALOG = {
     description: "紅線打著浴池、獵網與雙刃斧三個結；沒有人能再說那只是裝飾。",
     sigil: "兆",
   },
+  sealSkin: {
+    name: "普洛透斯海豹皮",
+    kind: "偽裝",
+    description: "法羅斯島海豹留下的厚皮，能遮住凡人氣味，讓人伏近沉睡的海神。",
+    sigil: "豹",
+  },
+  tideShell: {
+    name: "伊多忒亞潮貝",
+    kind: "航具",
+    description: "貝殼會在退潮前發出低鳴，也記得普洛透斯終於吐露的埃及航路。",
+    sigil: "潮",
+  },
 } as const satisfies Record<string, CargoProfile>;
 
 export type ItemId = keyof typeof CARGO_CATALOG;
@@ -287,6 +329,7 @@ const CASUALTY_ORDER: CrewId[] = [
   "ianthe",
   "nausithous",
   "ligeia",
+  "eidothea",
   "polyphemus",
   "circe",
 ];
@@ -317,6 +360,7 @@ export function createInitialCrew(): CrewRoster {
     ligeia: "absent",
     nausithous: "absent",
     cassandra: "absent",
+    eidothea: "absent",
   };
 }
 
@@ -547,6 +591,13 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "沒有承諾奧德修斯會回來，只準確指出船員能回家的風，然後親自登船。",
     e4: "以紅線綁住漂木生還；那條線先於她漂上伊薩卡，成為第一則可信的噩耗。",
     e5: "取得『警告未被完整聽完前不得表決』的權利，成為歸航議會的先見席。",
+  },
+  eidothea: {
+    e1: "在伊薩卡潮岸豎起法羅斯石標，替迷航者讀出海神也無法任意改寫的退潮時刻。",
+    e2: "看見王宮染血後吹響潮貝離船，回到法羅斯島，不再向奧德修斯透露海路。",
+    e3: "以潮貝喚出離島暗流，帶船員離開永生海岸；自己則留下確保最後一艘筏啟航。",
+    e4: "化入父親普洛透斯變出的海霧而生還，此後每逢沉船便替死者指引回岸的潮線。",
+    e5: "成為歸航議會的潮汐席，任何遠航都須先備妥返程糧秣與失事者的救援航線。",
   },
 };
 
