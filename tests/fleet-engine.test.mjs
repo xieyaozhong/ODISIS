@@ -7,8 +7,12 @@ import {
   buildSurvivorEpilogues,
   CARGO_CAPACITY,
   CARGO_CATALOG,
+  completeRecruitmentTransfer,
+  CREW_BERTH_COSTS,
+  CREW_CAPACITY,
   CREW_CATALOG,
   CREW_LOSS_CATALOG,
+  CREW_RELATIONSHIPS,
   createInitialCargo,
   createInitialCrew,
   createInitialCrewLosses,
@@ -16,6 +20,9 @@ import {
   hasItem,
   normalizeFleetState,
   occupiedCargoSlots,
+  occupiedCrewBerths,
+  previewCrewDismissal,
+  requiredCrewBerthsForRecruitment,
 } from "../components/fleet-engine.ts";
 
 function createFleet() {
@@ -26,13 +33,199 @@ function createFleet() {
   };
 }
 
+function createFleetWithAboard(crewIds) {
+  const crew = createInitialCrew();
+  Object.keys(crew).forEach((crewId) => {
+    crew[crewId] = "absent";
+  });
+  crewIds.forEach((crewId) => {
+    crew[crewId] = "aboard";
+  });
+  return {
+    crew,
+    cargo: createInitialCargo(),
+    crewLosses: createInitialCrewLosses(),
+  };
+}
+
+const INITIAL_CREW_IDS = [
+  "eurylocus",
+  "polites",
+  "perimedes",
+  "elpenor",
+  "eurybates",
+  "antiphus",
+];
+
+function createFullNormalFleet() {
+  return createFleetWithAboard([
+    ...INITIAL_CREW_IDS,
+    "ianthe",
+    "circe",
+    "ligeia",
+  ]);
+}
+
 test("starts with six named sailors and two occupied cargo slots", () => {
   const fleet = createFleet();
 
   assert.equal(aboardCrew(fleet).length, 6);
+  assert.equal(CREW_CAPACITY, 9);
+  assert.equal(occupiedCrewBerths(fleet), 6);
+  assert.equal(CREW_BERTH_COSTS.polyphemus, 3);
+  assert.equal(
+    Object.entries(CREW_BERTH_COSTS)
+      .filter(([crewId]) => crewId !== "polyphemus")
+      .every(([, cost]) => cost === 1),
+    true,
+  );
   assert.equal(occupiedCargoSlots(fleet), 2);
   assert.equal(fleet.cargo.rations, 2);
   assert.equal(fleet.crew.eidothea, "absent");
+});
+
+test("caps recruitment at nine berths and charges the cyclops three", () => {
+  const initial = createFleet();
+  assert.equal(requiredCrewBerthsForRecruitment(initial, "polyphemus"), 0);
+
+  const giantAboard = applyFleetEffects(initial, [
+    { type: "recruit", crewId: "polyphemus" },
+  ]);
+  assert.equal(giantAboard.crew.polyphemus, "aboard");
+  assert.equal(occupiedCrewBerths(giantAboard), CREW_CAPACITY);
+  assert.deepEqual(giantAboard.events.map((event) => event.type), ["crew-joined"]);
+
+  const eightBerths = createFleetWithAboard([
+    ...INITIAL_CREW_IDS,
+    "ianthe",
+    "circe",
+  ]);
+  assert.equal(occupiedCrewBerths(eightBerths), 8);
+  assert.equal(requiredCrewBerthsForRecruitment(eightBerths, "eidothea"), 0);
+  assert.equal(requiredCrewBerthsForRecruitment(eightBerths, "polyphemus"), 2);
+
+  const full = createFullNormalFleet();
+  assert.equal(occupiedCrewBerths(full), CREW_CAPACITY);
+  const waiting = applyFleetEffects(full, [
+    { type: "recruit", crewId: "eidothea" },
+  ]);
+  assert.equal(waiting.crew.eidothea, "absent");
+  assert.equal(occupiedCrewBerths(waiting), CREW_CAPACITY);
+  assert.equal(requiredCrewBerthsForRecruitment(waiting, "eidothea"), 1);
+  assert.deepEqual(waiting.events.map((event) => event.type), ["crew-waiting"]);
+  assert.match(waiting.events[0].text, /釋出 1 個船位/);
+});
+
+test("resolves dismissal bonds in both directions without duplicate followers", () => {
+  const fleet = createFullNormalFleet();
+
+  const forward = previewCrewDismissal(fleet, ["polites"]);
+  assert.deepEqual(forward.selectedCrewIds, ["polites"]);
+  assert.deepEqual(forward.departingCrewIds, ["polites", "elpenor"]);
+  assert.deepEqual(forward.followers, [
+    {
+      crewId: "elpenor",
+      followsCrewId: "polites",
+      relationshipId: "shore-brothers",
+      relationshipLabel: "岸巡兄弟",
+    },
+  ]);
+  assert.equal(forward.freedBerths, 2);
+
+  const reverse = previewCrewDismissal(fleet, ["elpenor"]);
+  assert.deepEqual(reverse.departingCrewIds, ["elpenor", "polites"]);
+  assert.equal(reverse.followers[0].crewId, "polites");
+  assert.equal(reverse.followers[0].followsCrewId, "elpenor");
+
+  const selectedTogether = previewCrewDismissal(fleet, [
+    "polites",
+    "polites",
+    "elpenor",
+  ]);
+  assert.deepEqual(selectedTogether.selectedCrewIds, ["polites", "elpenor"]);
+  assert.deepEqual(selectedTogether.followers, []);
+  assert.equal(selectedTogether.freedBerths, 2);
+
+  const transfer = completeRecruitmentTransfer(
+    fleet,
+    "eidothea",
+    ["polites"],
+    { scene: "舷梯裁決" },
+  );
+  assert.equal(transfer.completed, true);
+  assert.equal(transfer.crew.polites, "departed");
+  assert.equal(transfer.crew.elpenor, "departed");
+  assert.equal(transfer.crew.eidothea, "aboard");
+  assert.deepEqual(transfer.dismissedCrewIds, ["polites"]);
+  assert.deepEqual(transfer.chainCrewIds, ["elpenor"]);
+  assert.deepEqual(
+    transfer.events.map((event) => event.type),
+    ["crew-departed", "bond-reaction", "crew-joined"],
+  );
+  assert.deepEqual(transfer.crewLosses.polites, {
+    causeId: "dismissedForBerth",
+    scene: "舷梯裁決",
+  });
+  assert.deepEqual(transfer.crewLosses.elpenor, {
+    causeId: "bondDeparture",
+    scene: "舷梯裁決",
+  });
+  assert.ok(occupiedCrewBerths(transfer) <= CREW_CAPACITY);
+
+  const bothSelected = completeRecruitmentTransfer(
+    fleet,
+    "eidothea",
+    ["polites", "elpenor"],
+  );
+  assert.deepEqual(
+    bothSelected.events.map((event) => event.type),
+    ["crew-departed", "crew-departed", "crew-joined"],
+  );
+  assert.deepEqual(bothSelected.chainCrewIds, []);
+});
+
+test("keeps tensions separate from bonds and never cascades an accidental loss", () => {
+  const relationshipIds = CREW_RELATIONSHIPS.map((relationship) => relationship.id);
+  assert.equal(new Set(relationshipIds).size, relationshipIds.length);
+  assert.equal(
+    CREW_RELATIONSHIPS.filter(
+      (relationship) =>
+        "followOnDismissal" in relationship && relationship.followOnDismissal,
+    ).length,
+    5,
+  );
+  assert.equal(
+    CREW_RELATIONSHIPS.filter((relationship) => relationship.tone === "tension").length,
+    4,
+  );
+
+  const death = applyFleetEffects(
+    createFleet(),
+    [{ type: "kill", crewIds: ["polites"], causeId: "winterWave" }],
+    { scene: "冬浪" },
+  );
+  assert.equal(death.crew.polites, "dead");
+  assert.equal(death.crew.elpenor, "aboard");
+  assert.deepEqual(death.events.map((event) => event.type), ["crew-lost"]);
+
+  const departedByStory = applyFleetEffects(
+    createFleet(),
+    [
+      {
+        type: "casualties",
+        count: 1,
+        candidates: ["polites"],
+        causeId: "lotusStay",
+      },
+    ],
+    { scene: "白色花粉" },
+  );
+  assert.equal(departedByStory.crew.polites, "departed");
+  assert.equal(departedByStory.crew.elpenor, "aboard");
+  assert.deepEqual(
+    departedByStory.events.map((event) => event.type),
+    ["crew-departed"],
+  );
 });
 
 test("gives every crew profile a valid six-digit hex accent", () => {
@@ -229,6 +422,60 @@ test("normalizes legacy fleet-less saves and rejects invalid stored values", () 
     ),
   });
   assert.equal(occupiedCargoSlots(overflow), CARGO_CAPACITY);
+});
+
+test("round-trips departed crew and grandfathers over-capacity legacy rosters", () => {
+  const departedSave = JSON.parse(
+    JSON.stringify({
+      crew: {
+        ...createInitialCrew(),
+        eurylocus: "departed",
+        polites: "dead",
+      },
+      crewLosses: {
+        eurylocus: {
+          causeId: "dismissedForBerth",
+          scene: "舷梯裁決",
+        },
+        polites: {
+          causeId: "winterWave",
+          scene: "冬浪",
+        },
+      },
+      cargo: createInitialCargo(),
+    }),
+  );
+  const restored = normalizeFleetState(departedSave);
+  assert.equal(restored.crew.eurylocus, "departed");
+  assert.equal(restored.crew.polites, "dead");
+  assert.deepEqual(restored.crewLosses.eurylocus, {
+    causeId: "dismissedForBerth",
+    scene: "舷梯裁決",
+  });
+  assert.equal(hasCrew(restored, "eurylocus"), false);
+  assert.equal(
+    buildSurvivorEpilogues(restored, "e5").some(
+      (entry) => entry.crewId === "eurylocus",
+    ),
+    false,
+  );
+
+  const migratedDeparture = normalizeFleetState({
+    crew: { polites: "dead" },
+    crewLosses: {
+      polites: { causeId: "lotusStay", scene: "舊版食蓮者之島" },
+    },
+  });
+  assert.equal(migratedDeparture.crew.polites, "departed");
+
+  const overCapacity = normalizeFleetState({
+    crew: Object.fromEntries(
+      Object.keys(CREW_CATALOG).map((crewId) => [crewId, "aboard"]),
+    ),
+    cargo: createInitialCargo(),
+  });
+  assert.equal(aboardCrew(overCapacity).length, Object.keys(CREW_CATALOG).length);
+  assert.ok(occupiedCrewBerths(overCapacity) > CREW_CAPACITY);
 });
 
 test("builds one individualized epilogue for every actual survivor", () => {

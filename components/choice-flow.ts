@@ -1,5 +1,7 @@
 import {
   applyFleetEffects,
+  completeRecruitmentTransfer,
+  requiredCrewBerthsForRecruitment,
   type CrewId,
   type CrewLossLedger,
   type CrewRoster,
@@ -24,6 +26,17 @@ export type PendingConsequence = {
   triggeredBy?: CrewId;
 };
 
+export type PendingRecruitment = {
+  fromSceneId: string;
+  nextSceneId: string;
+  crewId: CrewId;
+  requiredBerths: number;
+  phase: "selection" | "resolved";
+  events: FleetEvent[];
+  dismissedCrewIds: CrewId[];
+  chainCrewIds: CrewId[];
+};
+
 export type ChoiceFlowState = {
   sceneId: string;
   stats: VoyageStats;
@@ -33,6 +46,7 @@ export type ChoiceFlowState = {
   crewLosses: CrewLossLedger;
   history: Array<{ scene: string; choice: string }>;
   pendingConsequence: PendingConsequence | null;
+  pendingRecruitment: PendingRecruitment | null;
   choicesMade: number;
 };
 
@@ -55,7 +69,7 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
   resolved: ResolvedVoyageChoice,
   sceneTitle: string,
 ): TState {
-  if (current.pendingConsequence) return current;
+  if (current.pendingConsequence || current.pendingRecruitment) return current;
 
   const delta = resolved.delta ?? {};
   const nextStats = {
@@ -70,6 +84,24 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
   const fleet = applyFleetEffects(current, resolved.effects, {
     scene: sceneTitle,
   });
+  const waitingRecruit = fleet.events.find(
+    (event) => event.type === "crew-waiting" && event.crewId,
+  );
+  const pendingRecruitment = waitingRecruit?.crewId
+    ? {
+        fromSceneId: current.sceneId,
+        nextSceneId: resolved.nextSceneId,
+        crewId: waitingRecruit.crewId,
+        requiredBerths: requiredCrewBerthsForRecruitment(
+          fleet,
+          waitingRecruit.crewId,
+        ),
+        phase: "selection" as const,
+        events: [],
+        dismissedCrewIds: [],
+        chainCrewIds: [],
+      }
+    : null;
 
   return {
     ...current,
@@ -97,6 +129,7 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
         ? { triggeredBy: resolved.triggeredBy }
         : {}),
     },
+    pendingRecruitment,
     choicesMade: current.choicesMade + 1,
   };
 }
@@ -105,9 +138,57 @@ export function continueFromConsequence<TState extends ChoiceFlowState>(
   current: TState,
 ): TState {
   if (!current.pendingConsequence) return current;
+  if (current.pendingRecruitment) {
+    return {
+      ...current,
+      pendingConsequence: null,
+    };
+  }
   return {
     ...current,
     sceneId: current.pendingConsequence.nextSceneId,
     pendingConsequence: null,
+  };
+}
+
+export function resolvePendingRecruitment<TState extends ChoiceFlowState>(
+  current: TState,
+  selectedCrewIds: CrewId[],
+  sceneTitle: string,
+): TState {
+  const pending = current.pendingRecruitment;
+  if (!pending || pending.phase !== "selection") return current;
+
+  const transfer = completeRecruitmentTransfer(
+    current,
+    pending.crewId,
+    selectedCrewIds,
+    { scene: sceneTitle },
+  );
+  if (!transfer.completed) return current;
+
+  return {
+    ...current,
+    crew: transfer.crew,
+    cargo: transfer.cargo,
+    crewLosses: transfer.crewLosses,
+    pendingRecruitment: {
+      ...pending,
+      phase: "resolved",
+      events: transfer.events,
+      dismissedCrewIds: transfer.dismissedCrewIds,
+      chainCrewIds: transfer.chainCrewIds,
+    },
+  };
+}
+
+export function continueFromRecruitment<TState extends ChoiceFlowState>(
+  current: TState,
+): TState {
+  if (current.pendingRecruitment?.phase !== "resolved") return current;
+  return {
+    ...current,
+    sceneId: current.pendingRecruitment.nextSceneId,
+    pendingRecruitment: null,
   };
 }

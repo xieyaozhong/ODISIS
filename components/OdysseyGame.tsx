@@ -9,10 +9,14 @@ import {
   useState,
 } from "react";
 import {
+  activeRelationshipsForCrew,
   aboardCrew,
   buildSurvivorEpilogues,
+  canRecruitCrew,
   CARGO_CAPACITY,
   CARGO_CATALOG,
+  CREW_BERTH_COSTS,
+  CREW_CAPACITY,
   CREW_CATALOG,
   CREW_LOSS_CATALOG,
   createInitialCargo,
@@ -24,6 +28,9 @@ import {
   MORTAL_CREW_IDS,
   normalizeFleetState,
   occupiedCargoSlots,
+  occupiedCrewBerths,
+  previewCrewDismissal,
+  requiredCrewBerthsForRecruitment,
   type CargoHold,
   type CrewId,
   type CrewLossLedger,
@@ -36,7 +43,10 @@ import {
 import {
   applyResolvedChoice,
   continueFromConsequence,
+  continueFromRecruitment,
+  resolvePendingRecruitment,
   type PendingConsequence,
+  type PendingRecruitment,
   type VoyageStats,
 } from "./choice-flow";
 
@@ -53,7 +63,7 @@ type Outcome = {
 };
 
 type GameState = {
-  version: 4;
+  version: 5;
   started: boolean;
   sceneId: string;
   stats: Stats;
@@ -63,10 +73,12 @@ type GameState = {
   crewLosses: CrewLossLedger;
   history: Array<{ scene: string; choice: string }>;
   pendingConsequence: PendingConsequence | null;
+  pendingRecruitment: PendingRecruitment | null;
   choicesMade: number;
 };
 
-type Choice = {
+type StandardChoice = {
+  kind?: "standard";
   label: string;
   detail: string;
   outcome: Outcome | ((state: GameState) => Outcome);
@@ -76,6 +88,18 @@ type Choice = {
   tag?: string;
   triggeredBy?: CrewId;
 };
+
+type ConflictChoice = {
+  kind: "conflict";
+  id: string;
+  prompt: string;
+  detail: string;
+  left: StandardChoice & { triggeredBy: CrewId };
+  right: StandardChoice & { triggeredBy: CrewId };
+  visible?: (state: GameState) => boolean;
+};
+
+type Choice = StandardChoice | ConflictChoice;
 
 type EventArtFile =
   | "departure.png"
@@ -113,14 +137,15 @@ type Scene = {
   };
 };
 
-const STORAGE_KEY = "odisis-voyage-v4";
+const STORAGE_KEY = "odisis-voyage-v5";
+const V4_STORAGE_KEY = "odisis-voyage-v4";
 const V3_STORAGE_KEY = "odisis-voyage-v3";
 const V2_STORAGE_KEY = "odisis-voyage-v2";
 const V1_STORAGE_KEY = "odisis-voyage-v1";
 
 function createInitialState(): GameState {
   return {
-    version: 4,
+    version: 5,
     started: false,
     sceneId: "s01",
     stats: { wit: 3, hearts: 3, wrath: 1 },
@@ -130,6 +155,7 @@ function createInitialState(): GameState {
     crewLosses: createInitialCrewLosses(),
     history: [],
     pendingConsequence: null,
+    pendingRecruitment: null,
     choicesMade: 0,
   };
 }
@@ -429,7 +455,7 @@ const SCENES: Record<string, Scene> = {
           Boolean(state.flags.admittedHorse) &&
           Boolean(state.flags.cleanOffering || state.flags.heardCassandra) &&
           state.stats.hearts >= 4 &&
-          !hasCrew(state, "cassandra"),
+          canRecruitCrew(state, "cassandra"),
         outcome: {
           next: "ag05",
           delta: { hearts: 1, wrath: 1 },
@@ -762,7 +788,7 @@ const SCENES: Record<string, Scene> = {
           state.stats.wrath <= 2 &&
           hasItem(state, "blackWine") &&
           hasItem(state, "lotusSalt") &&
-          !hasCrew(state, "polyphemus"),
+          canRecruitCrew(state, "polyphemus"),
         outcome: {
           next: "ci02",
           delta: { wit: 1, hearts: 1, wrath: -1 },
@@ -795,6 +821,71 @@ const SCENES: Record<string, Scene> = {
       "他能接住落下的巨石；斷糧時，也可能把落單的人重新看成獵物。你必須先決定，怪物如何成為同伴。",
     ],
     choices: [
+      {
+        kind: "conflict",
+        id: "giant-versus-helmsman",
+        prompt: "三排槳位應服從巨人的力量，還是舵手的配重？",
+        detail: "波呂斐摩斯與佩里梅德斯拒絕接受折衷；你必須公開支持其中一方。",
+        visible: (state) =>
+          hasCrew(state, "polyphemus") && hasCrew(state, "perimedes"),
+        left: {
+          label: "支持波呂斐摩斯｜拆除貨架，給巨人完整席位",
+          detail: "用三排槳座與雙份口糧，換一面活著的城牆。",
+          triggeredBy: "polyphemus",
+          outcome: (state) =>
+            (state.cargo.rations ?? 0) >= 2
+              ? {
+                  next: "s06",
+                  delta: { hearts: 1 },
+                  flags: ["giantFed", "giantGuard", "sidedWithCyclops"],
+                  effects: [{ type: "item", itemId: "rations", amount: -2 }],
+                  result: "你命人拆下三排槳座。巨人接過雙份口糧，佩里梅德斯則在新的吃水線旁刻下一道不滿的記號。",
+                }
+              : {
+                  next: "s06",
+                  delta: { hearts: -2, wrath: 1 },
+                  flags: ["giantUnfed", "sidedWithCyclops"],
+                  effects: [
+                    { type: "item", itemId: "rations", amount: -2 },
+                    {
+                      type: "casualties",
+                      count: 1,
+                      candidates: MORTAL_CREW_IDS,
+                      causeId: "giantHunger",
+                    },
+                  ],
+                  result: "你許給巨人一塊完整甲板，貨艙卻湊不出承諾的雙份口糧。深夜少了一名守艙者，佩里梅德斯只在吃水線旁刻下那個名字。",
+                },
+        },
+        right: {
+          label: "支持佩里梅德斯｜維持配重，只劃一區給巨人",
+          detail: "讓舵手決定船身，而不是讓力量決定空間。",
+          triggeredBy: "perimedes",
+          outcome: (state) =>
+            (state.cargo.rations ?? 0) >= 1
+              ? {
+                  next: "s06",
+                  delta: { wit: 1, hearts: -1 },
+                  flags: ["helmsmanBalance", "giantQuarter"],
+                  effects: [{ type: "item", itemId: "rations", amount: -1 }],
+                  result: "佩里梅德斯重排壓艙物，巨人只能蜷在標線內。船恢復速度，波呂斐摩斯卻整夜沒有替任何人擋風。",
+                }
+              : {
+                  next: "s06",
+                  delta: { wit: 1, hearts: -2, wrath: 1 },
+                  flags: ["helmsmanBalance", "giantUnfed"],
+                  effects: [
+                    {
+                      type: "casualties",
+                      count: 1,
+                      candidates: MORTAL_CREW_IDS,
+                      causeId: "giantHunger",
+                    },
+                  ],
+                  result: "佩里梅德斯保住了船的吃水線，卻變不出餵飽巨人的糧食。波呂斐摩斯服從標線直到夜深，隨後吞掉一名落單的守艙者。",
+                },
+        },
+      },
       {
         label: "拆除貨架，劃定巨人席位並給雙份口糧",
         detail: "用空間與補給，換一面活著的城牆。",
@@ -1228,7 +1319,7 @@ const SCENES: Record<string, Scene> = {
           ) &&
           state.stats.hearts >= 4 &&
           state.stats.wrath <= 3 &&
-          !hasCrew(state, "eidothea"),
+          canRecruitCrew(state, "eidothea"),
         outcome: (state) => ({
           next: "ci05",
           delta: { wit: 1, hearts: 1 },
@@ -1414,6 +1505,9 @@ const SCENES: Record<string, Scene> = {
       {
         label: "回頭接最後一艘小艇",
         detail: "把出口再賭一次。",
+        tag: "特殊招募",
+        triggeredBy: "ianthe",
+        visible: (state) => canRecruitCrew(state, "ianthe"),
         outcome: {
           next: "s09",
           delta: { hearts: 1, wrath: 1 },
@@ -1557,7 +1651,7 @@ const SCENES: Record<string, Scene> = {
           hasItem(state, "molyRoot") &&
           state.stats.hearts >= 4 &&
           state.stats.wrath <= 3 &&
-          !hasCrew(state, "circe"),
+          canRecruitCrew(state, "circe"),
         outcome: {
           next: "ci03",
           delta: { wit: 1, hearts: 1, wrath: -1 },
@@ -1589,6 +1683,36 @@ const SCENES: Record<string, Scene> = {
       "她帶來解藥、冥海航圖與難以驗證的力量。你必須讓警戒不變成獵巫，也讓信任不等於盲目。",
     ],
     choices: [
+      {
+        kind: "conflict",
+        id: "witch-versus-dissent",
+        prompt: "女巫的法器應公開使用，還是由凡人封存制衡？",
+        detail: "瑟西要求保留施術權；歐律洛科斯認為曾被變成豬的人有權鎖住她的攻擊性法器。",
+        visible: (state) =>
+          hasCrew(state, "circe") && hasCrew(state, "eurylocus"),
+        left: {
+          label: "支持瑟西｜公開清單，但由女巫保管法器",
+          detail: "讓所有人看見力量，同時承認只有她知道何時該使用。",
+          triggeredBy: "circe",
+          outcome: {
+            next: "s11",
+            delta: { hearts: 1, wrath: -1 },
+            flags: ["circeDiscipline", "sidedWithCirce"],
+            result: "瑟西逐件展示法器，卻把鑰匙留在自己頸上。歐律洛科斯收起短劍，沒有收起懷疑。",
+          },
+        },
+        right: {
+          label: "支持歐律洛科斯｜封存攻擊法器，雙人見證開艙",
+          detail: "咒術仍可救命，但不能只由施術者決定界線。",
+          triggeredBy: "eurylocus",
+          outcome: {
+            next: "s11",
+            delta: { wit: 1 },
+            flags: ["circeWitnesses", "sidedWithEurylocus"],
+            result: "兩把鑰匙分別交給女巫與副手。船員終於敢睡，瑟西則第一次把服從誤認成囚禁。",
+          },
+        },
+      },
       {
         label: "公開誓約、解藥與法器清單",
         detail: "讓每個人知道女巫能做什麼，也知道她承諾不做什麼。",
@@ -1776,7 +1900,7 @@ const SCENES: Record<string, Scene> = {
           hasItem(state, "underworldChart") &&
           state.stats.wit >= 5 &&
           state.stats.hearts >= 4 &&
-          !hasCrew(state, "ligeia"),
+          canRecruitCrew(state, "ligeia"),
         outcome: {
           next: "ci04",
           delta: { wit: 1, hearts: 1 },
@@ -1807,6 +1931,36 @@ const SCENES: Record<string, Scene> = {
       "一條鬆掉的帆索已打傷舵手。下一次失職，海不會在意它起因是嫉妒還是迷戀。",
     ],
     choices: [
+      {
+        kind: "conflict",
+        id: "song-versus-order",
+        prompt: "值更應跟著潮歌調動，還是以無聲抽籤維持秩序？",
+        detail: "利姬亞說潮水不等抽籤；歐律洛科斯說船員不能再把命令聽成誘惑。",
+        visible: (state) =>
+          hasCrew(state, "ligeia") && hasCrew(state, "eurylocus"),
+        left: {
+          label: "支持利姬亞｜讓潮歌直接調動值更位置",
+          detail: "把她聽見的暗流立刻變成甲板上的動作。",
+          triggeredBy: "ligeia",
+          outcome: {
+            next: "s13",
+            delta: { wit: 1, hearts: -1 },
+            flags: ["sirenCommand", "sidedWithLigeia"],
+            result: "歌聲一轉，全船便跟著換位。你們避開一道暗流，歐律洛科斯卻警告：沒有人再先問那是不是命令。",
+          },
+        },
+        right: {
+          label: "支持歐律洛科斯｜維持抽籤，只把歌聲當潮汐報告",
+          detail: "讓情報屬於歌者，調度仍屬於共同規則。",
+          triggeredBy: "eurylocus",
+          outcome: {
+            next: "s13",
+            delta: { hearts: 1, wrath: -1 },
+            flags: ["ligeiaAccord", "sidedWithEurylocus"],
+            result: "利姬亞唱出浪高，副手依公開籤序換班。歌聲不再是命令，也沒有人能把她當成獎品。",
+          },
+        },
+      },
       {
         label: "以抽籤排班，騷擾者取消值更資格",
         detail: "把靠近誰的特權，改回全船共同的工作。",
@@ -2231,7 +2385,7 @@ const SCENES: Record<string, Scene> = {
         visible: (state) =>
           (Boolean(state.flags.fleetHome) || hasItem(state, "namesMast")) &&
           state.stats.hearts >= 5 &&
-          !hasCrew(state, "nausithous"),
+          canRecruitCrew(state, "nausithous"),
         outcome: {
           next: "s18",
           delta: { wit: 1, hearts: 1 },
@@ -2951,6 +3105,36 @@ const STAT_META: Record<
   wrath: { label: "神怒", short: "怒", hint: "越高，海上的代價越沉重" },
 };
 
+const RELATIONSHIP_AFTERMATH: Record<
+  string,
+  readonly { flag: string; status: string }[]
+> = {
+  "giant-on-the-helm": [
+    { flag: "sidedWithCyclops", status: "巨人得勢 · 舵手心存不滿" },
+    { flag: "helmsmanBalance", status: "舵手掌權 · 巨人暫時服從" },
+  ],
+  "witch-and-dissent": [
+    { flag: "circeDiscipline", status: "女巫主導 · 副手心存戒備" },
+    { flag: "circeWitnesses", status: "凡人監督 · 女巫暫時讓步" },
+  ],
+  "song-and-order": [
+    { flag: "sirenCommand", status: "歌者領唱 · 副手心存不滿" },
+    { flag: "ligeiaAccord", status: "船規優先 · 歌者暫時服從" },
+  ],
+};
+
+function relationshipDisplayLabel(
+  relationship: { id: string; label: string },
+  flags: Record<string, boolean>,
+) {
+  const aftermath = RELATIONSHIP_AFTERMATH[relationship.id]?.find(
+    ({ flag }) => flags[flag],
+  );
+  return aftermath
+    ? relationship.label + "｜" + aftermath.status
+    : relationship.label;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -2988,6 +3172,9 @@ function normalizeGameState(value: unknown): GameState {
   const eventTypes = new Set([
     "crew-joined",
     "crew-lost",
+    "crew-departed",
+    "crew-waiting",
+    "bond-reaction",
     "item-in",
     "item-out",
     "cargo-full",
@@ -3040,8 +3227,59 @@ function normalizeGameState(value: unknown): GameState {
         }
       : null;
 
+  const pendingRecruitSource = isRecord(value.pendingRecruitment)
+    ? value.pendingRecruitment
+    : null;
+  const pendingRecruitEvents = pendingRecruitSource && Array.isArray(pendingRecruitSource.events)
+    ? pendingRecruitSource.events.filter(
+        (event): event is FleetEvent =>
+          isRecord(event) &&
+          typeof event.type === "string" &&
+          eventTypes.has(event.type) &&
+          typeof event.text === "string",
+      )
+    : [];
+  const pendingRecruitCrewId = pendingRecruitSource?.crewId;
+  const pendingRecruitPhase = pendingRecruitSource?.phase;
+  const pendingRecruitment: PendingRecruitment | null =
+    pendingRecruitSource &&
+    typeof pendingRecruitSource.fromSceneId === "string" &&
+    pendingRecruitSource.fromSceneId === sceneId &&
+    typeof pendingRecruitSource.nextSceneId === "string" &&
+    Boolean(SCENES[pendingRecruitSource.nextSceneId]) &&
+    isCrewId(pendingRecruitCrewId) &&
+    typeof pendingRecruitSource.requiredBerths === "number" &&
+    Number.isFinite(pendingRecruitSource.requiredBerths) &&
+    (pendingRecruitPhase === "selection" || pendingRecruitPhase === "resolved") &&
+    ((pendingRecruitPhase === "selection" && fleet.crew[pendingRecruitCrewId] === "absent") ||
+      (pendingRecruitPhase === "resolved" && fleet.crew[pendingRecruitCrewId] === "aboard"))
+      ? {
+          fromSceneId: pendingRecruitSource.fromSceneId,
+          nextSceneId: pendingRecruitSource.nextSceneId,
+          crewId: pendingRecruitCrewId,
+          requiredBerths:
+            pendingRecruitPhase === "selection"
+              ? Math.max(
+                  1,
+                  requiredCrewBerthsForRecruitment(fleet, pendingRecruitCrewId),
+                )
+              : Math.max(
+                  1,
+                  Math.min(20, Math.floor(pendingRecruitSource.requiredBerths)),
+                ),
+          phase: pendingRecruitPhase,
+          events: pendingRecruitEvents,
+          dismissedCrewIds: Array.isArray(pendingRecruitSource.dismissedCrewIds)
+            ? [...new Set(pendingRecruitSource.dismissedCrewIds.filter(isCrewId))]
+            : [],
+          chainCrewIds: Array.isArray(pendingRecruitSource.chainCrewIds)
+            ? [...new Set(pendingRecruitSource.chainCrewIds.filter(isCrewId))]
+            : [],
+        }
+      : null;
+
   return {
-    version: 4,
+    version: 5,
     started: value.started === true,
     sceneId,
     stats: clampStats({
@@ -3061,6 +3299,7 @@ function normalizeGameState(value: unknown): GameState {
     crewLosses: fleet.crewLosses,
     history,
     pendingConsequence,
+    pendingRecruitment,
     choicesMade:
       typeof value.choicesMade === "number"
         ? Math.max(0, Math.floor(value.choicesMade))
@@ -3076,7 +3315,7 @@ function clampStats(stats: Stats): Stats {
   };
 }
 
-function resolveOutcome(choice: Choice, state: GameState): Outcome {
+function resolveOutcome(choice: StandardChoice, state: GameState): Outcome {
   return typeof choice.outcome === "function"
     ? choice.outcome(state)
     : choice.outcome;
@@ -3087,12 +3326,19 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [hydrated, setHydrated] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
       let restored: GameState | null = null;
-      for (const key of [STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY]) {
+      for (const key of [
+        STORAGE_KEY,
+        V4_STORAGE_KEY,
+        V3_STORAGE_KEY,
+        V2_STORAGE_KEY,
+        V1_STORAGE_KEY,
+      ]) {
         const saved = window.localStorage.getItem(key);
         if (!saved) continue;
         try {
@@ -3107,6 +3353,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         setState(restored);
         try {
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+          window.localStorage.removeItem(V4_STORAGE_KEY);
           window.localStorage.removeItem(V3_STORAGE_KEY);
           window.localStorage.removeItem(V2_STORAGE_KEY);
           window.localStorage.removeItem(V1_STORAGE_KEY);
@@ -3131,18 +3378,36 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   useEffect(() => {
     if (state.started) headingRef.current?.focus();
-  }, [state.pendingConsequence, state.sceneId, state.started]);
+  }, [
+    state.pendingConsequence,
+    state.pendingRecruitment,
+    state.sceneId,
+    state.started,
+  ]);
 
   const scene = SCENES[state.sceneId];
   const body =
     typeof scene.body === "function" ? scene.body(state) : scene.body;
-  const visibleChoices = scene.choices.filter(
+  const eligibleChoices = scene.choices.filter(
     (choice) => !choice.visible || choice.visible(state),
   );
+  const activeConflicts = eligibleChoices.filter(
+    (choice): choice is ConflictChoice => choice.kind === "conflict",
+  );
+  const visibleChoices = activeConflicts.length > 0
+    ? activeConflicts
+    : eligibleChoices;
   const crewAboard = aboardCrew(state);
   const fallenCrew = (Object.keys(CREW_CATALOG) as CrewId[]).filter(
     (crewId) => state.crew[crewId] === "dead",
   );
+  const departedCrew = (Object.keys(CREW_CATALOG) as CrewId[]).filter(
+    (crewId) => state.crew[crewId] === "departed",
+  );
+  const crewBerths = occupiedCrewBerths(state);
+  const dismissalPreview = state.pendingRecruitment?.phase === "selection"
+    ? previewCrewDismissal(state, selectedDismissals)
+    : null;
   const cargoEntries = (Object.keys(CARGO_CATALOG) as ItemId[]).filter(
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   );
@@ -3151,7 +3416,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const survivorEpilogues = endingId
     ? buildSurvivorEpilogues(state, endingId)
     : [];
-  const activeTriggerId = state.pendingConsequence?.triggeredBy ?? scene.triggeredBy;
+  const activeTriggerId =
+    state.pendingConsequence?.triggeredBy ??
+    state.pendingRecruitment?.crewId ??
+    scene.triggeredBy;
   const sceneTrigger = activeTriggerId
     ? CREW_CATALOG[activeTriggerId]
     : null;
@@ -3167,20 +3435,22 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   function restartVoyage() {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(V4_STORAGE_KEY);
     window.localStorage.removeItem(V3_STORAGE_KEY);
     window.localStorage.removeItem(V2_STORAGE_KEY);
     window.localStorage.removeItem(V1_STORAGE_KEY);
     setShareStatus("分享結局");
     setManifestOpen(false);
+    setSelectedDismissals([]);
     setState(createInitialState());
   }
 
-  function choose(choice: Choice) {
+  function choose(choice: StandardChoice) {
     const expectedSceneId = state.sceneId;
     setManifestOpen(false);
     setState((current) => {
       if (current.sceneId !== expectedSceneId) return current;
-      if (current.pendingConsequence) return current;
+      if (current.pendingConsequence || current.pendingRecruitment) return current;
       if (choice.requires && !choice.requires(current)) return current;
       if (choice.visible && !choice.visible(current)) return current;
 
@@ -3205,6 +3475,27 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   function continueVoyage() {
     setManifestOpen(false);
     setState((current) => continueFromConsequence(current));
+  }
+
+  function toggleCrewDismissal(crewId: CrewId) {
+    setSelectedDismissals((current) =>
+      current.includes(crewId)
+        ? current.filter((selectedId) => selectedId !== crewId)
+        : [...current, crewId],
+    );
+  }
+
+  function confirmCrewTransfer() {
+    if (!state.pendingRecruitment || !dismissalPreview) return;
+    if (dismissalPreview.freedBerths < state.pendingRecruitment.requiredBerths) return;
+    setState((current) =>
+      resolvePendingRecruitment(current, selectedDismissals, SCENES[current.sceneId].title),
+    );
+  }
+
+  function continueAfterCrewTransfer() {
+    setSelectedDismissals([]);
+    setState((current) => continueFromRecruitment(current));
   }
 
   async function shareEnding() {
@@ -3261,11 +3552,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 <span aria-hidden="true">→</span>
               </button>
               <div className="game-facts" aria-label="遊戲資訊">
-                <span>船員會死傷</span>
+                <span>9 格船員席</span>
                 <i aria-hidden="true" />
-                <span>特殊招募</span>
+                <span>情感連鎖</span>
                 <i aria-hidden="true" />
-                <span>貨艙物件</span>
+                <span>雙色分歧</span>
               </div>
             </div>
           </div>
@@ -3299,7 +3590,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 aria-expanded={manifestOpen}
                 onClick={() => setManifestOpen((open) => !open)}
               >
-                船況 {crewAboard.length} · {cargoSlots}/{CARGO_CAPACITY}
+                船位 {crewBerths}/{CREW_CAPACITY} · 貨艙 {cargoSlots}/{CARGO_CAPACITY}
               </button>
               <button className="text-button" type="button" onClick={restartVoyage}>
                 重新啟航
@@ -3359,7 +3650,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   <span>CREW QUARTERS</span>
                   <h3 id="crew-title">船員區</h3>
                 </div>
-                <strong>{crewAboard.length + 1} 人</strong>
+                <strong>{crewBerths} / {CREW_CAPACITY} 船位</strong>
               </div>
               <div className="crew-list">
                 <article className="crew-card crew-card--captain">
@@ -3372,14 +3663,22 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 </article>
                 {crewAboard.map((crewId) => {
                   const crew = CREW_CATALOG[crewId];
+                  const relationships = activeRelationshipsForCrew(state, crewId);
                   return (
                     <article className="crew-card" data-kind={crew.kind} key={crewId} title={crew.trait}>
                       <span className="crew-card__sigil">{crew.sigil}</span>
                       <div>
                         <strong>{crew.name}</strong>
                         <small>{crew.role} · {crew.origin}</small>
+                        {relationships.length > 0 && (
+                          <small className="crew-card__bond">
+                            {relationships.map((relationship) =>
+                              relationshipDisplayLabel(relationship, state.flags),
+                            ).join(" · ")}
+                          </small>
+                        )}
                       </div>
-                      {crew.kind === "mythic" && <i>神話</i>}
+                      <i>{CREW_BERTH_COSTS[crewId]} 席</i>
                     </article>
                   );
                 })}
@@ -3398,6 +3697,26 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                           <strong>{CREW_CATALOG[crewId].name}</strong>
                           <small>{CREW_LOSS_CATALOG[loss.causeId].label}</small>
                           <i>{loss.scene}</i>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {departedCrew.length > 0 && (
+                <div className="fallen-strip departed-strip">
+                  <span>已離船</span>
+                  <ul>
+                    {departedCrew.map((crewId) => {
+                      const departure = state.crewLosses[crewId] ?? {
+                        causeId: "dismissedForBerth" as const,
+                        scene: "未記名港灣",
+                      };
+                      return (
+                        <li key={crewId}>
+                          <strong>{CREW_CATALOG[crewId].name}</strong>
+                          <small>{CREW_LOSS_CATALOG[departure.causeId].label}</small>
+                          <i>{departure.scene}</i>
                         </li>
                       );
                     })}
@@ -3459,8 +3778,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           <article
             className={[
               "story-card",
-              scene.ending && !state.pendingConsequence ? "story-card--ending" : "",
+              scene.ending && !state.pendingConsequence && !state.pendingRecruitment
+                ? "story-card--ending"
+                : "",
               state.pendingConsequence ? "story-card--reveal" : "",
+              state.pendingRecruitment ? "story-card--transfer" : "",
               sceneTrigger ? "story-card--crew-triggered" : "",
             ]
               .filter(Boolean)
@@ -3533,13 +3855,175 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 )}
 
                 <div className="consequence-reveal__next">
-                  <span>下一幕</span>
-                  <strong>{SCENES[state.pendingConsequence.nextSceneId].title}</strong>
+                  <span>{state.pendingRecruitment ? "下一步" : "下一幕"}</span>
+                  <strong>
+                    {state.pendingRecruitment
+                      ? "安排有限船位"
+                      : SCENES[state.pendingConsequence.nextSceneId].title}
+                  </strong>
                 </div>
                 <button className="primary-cta consequence-reveal__continue" type="button" onClick={continueVoyage}>
-                  {SCENES[state.pendingConsequence.nextSceneId].ending ? "查看你的結局" : "承擔後果，繼續"}
+                  {state.pendingRecruitment
+                    ? "安排船位"
+                    : SCENES[state.pendingConsequence.nextSceneId].ending
+                      ? "查看你的結局"
+                      : "承擔後果，繼續"}
                   <span aria-hidden="true">→</span>
                 </button>
+              </section>
+            ) : state.pendingRecruitment ? (
+              <section
+                className="crew-transfer"
+                aria-live="polite"
+                aria-labelledby="crew-transfer-title"
+                style={
+                  {
+                    "--candidate-accent":
+                      CREW_CATALOG[state.pendingRecruitment.crewId].accent,
+                  } as CSSProperties
+                }
+              >
+                <p className="crew-transfer__kicker">CREW TRANSFER · 船位整編</p>
+                <h1 id="crew-transfer-title" ref={headingRef} tabIndex={-1}>
+                  {state.pendingRecruitment.phase === "selection"
+                    ? "一艘船，不能留下所有人"
+                    : "新的名冊已經落墨"}
+                </h1>
+
+                <article className="crew-transfer__candidate">
+                  <span aria-hidden="true">
+                    {CREW_CATALOG[state.pendingRecruitment.crewId].sigil}
+                  </span>
+                  <div>
+                    <small>等待登船</small>
+                    <strong>{CREW_CATALOG[state.pendingRecruitment.crewId].name}</strong>
+                    <p>{CREW_CATALOG[state.pendingRecruitment.crewId].trait}</p>
+                  </div>
+                  <i>{CREW_BERTH_COSTS[state.pendingRecruitment.crewId]} 席</i>
+                </article>
+
+                <div className="crew-transfer__capacity">
+                  <div>
+                    <span>船員席位</span>
+                    <strong>{crewBerths} / {CREW_CAPACITY}</strong>
+                  </div>
+                  <span className="crew-transfer__track" aria-hidden="true">
+                    <i style={{ width: Math.min(100, (crewBerths / CREW_CAPACITY) * 100) + "%" }} />
+                  </span>
+                </div>
+
+                {state.pendingRecruitment.phase === "selection" ? (
+                  <>
+                    <div className="crew-transfer__instruction">
+                      <p>
+                        還需釋出 <strong>{state.pendingRecruitment.requiredBerths}</strong> 個船位。
+                        選擇要遣下船的舊船員；深厚情愫可能使其他人跟著離開。
+                      </p>
+                      <span>
+                        已選擇釋出 {dismissalPreview?.freedBerths ?? 0} 席
+                      </span>
+                    </div>
+
+                    <div className="dismissal-grid" role="group" aria-label="選擇離船船員">
+                      {crewAboard.map((crewId) => {
+                        const crew = CREW_CATALOG[crewId];
+                        const selected = selectedDismissals.includes(crewId);
+                        const following = Boolean(
+                          dismissalPreview?.followers.some(
+                            (follower) => follower.crewId === crewId,
+                          ),
+                        );
+                        const oneCrewPreview = previewCrewDismissal(state, [crewId]);
+                        const linkedNames = oneCrewPreview.followers.map(
+                          (follower) => CREW_CATALOG[follower.crewId].name,
+                        );
+                        return (
+                          <button
+                            className={
+                              "dismissal-card" +
+                              (selected ? " is-selected" : "") +
+                              (following ? " is-following" : "")
+                            }
+                            style={{ "--crew-accent": crew.accent } as CSSProperties}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleCrewDismissal(crewId)}
+                            key={crewId}
+                          >
+                            <span className="dismissal-card__sigil" aria-hidden="true">{crew.sigil}</span>
+                            <span className="dismissal-card__copy">
+                              <strong>{crew.name}</strong>
+                              <small>{crew.role} · 釋出 {CREW_BERTH_COSTS[crewId]} 席</small>
+                              {linkedNames.length > 0 && (
+                                <em>情感連鎖：{linkedNames.join("、")}可能同行</em>
+                              )}
+                            </span>
+                            <i aria-hidden="true">
+                              {selected ? "已選" : following ? "將同行" : "選擇"}
+                            </i>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {dismissalPreview && dismissalPreview.followers.length > 0 && (
+                      <div className="crew-transfer__chain" role="status">
+                        <span>連鎖離船</span>
+                        <p>
+                          {dismissalPreview.followers.map((follower) =>
+                            follower.relationshipLabel + "使" +
+                            CREW_CATALOG[follower.crewId].name + "跟著" +
+                            CREW_CATALOG[follower.followsCrewId].name + "離開",
+                          ).join("；")}
+                        </p>
+                      </div>
+                    )}
+
+                    <button
+                      className="primary-cta crew-transfer__confirm"
+                      type="button"
+                      disabled={
+                        !dismissalPreview ||
+                        dismissalPreview.freedBerths < state.pendingRecruitment.requiredBerths
+                      }
+                      onClick={confirmCrewTransfer}
+                    >
+                      確認換員
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="crew-transfer__resolved">
+                      <span>名冊變動</span>
+                      <p>
+                        {CREW_CATALOG[state.pendingRecruitment.crewId].name}已登船。
+                        {state.pendingRecruitment.chainCrewIds.length > 0
+                          ? " 你的遣離決定引發了同伴跟隨離船。"
+                          : " 舊船員已在最近的安全港下船。"}
+                      </p>
+                    </div>
+                    <div className="fleet-events fleet-events--reveal" aria-label="換員結果">
+                      {state.pendingRecruitment.events.map((event, index) => (
+                        <em data-event={event.type} key={event.type + event.text + index}>
+                          {event.text}
+                        </em>
+                      ))}
+                    </div>
+                    <div className="consequence-reveal__next">
+                      <span>下一幕</span>
+                      <strong>{SCENES[state.pendingRecruitment.nextSceneId].title}</strong>
+                    </div>
+                    <button
+                      className="primary-cta crew-transfer__confirm"
+                      type="button"
+                      onClick={continueAfterCrewTransfer}
+                    >
+                      帶著新名冊繼續
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  </>
+                )}
               </section>
             ) : (
               <>
@@ -3633,6 +4117,56 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   <div className="choices" role="group" aria-labelledby="choices-prompt">
                 <p className="choices__prompt" id="choices-prompt">你要怎麼做？</p>
                 {visibleChoices.map((choice, index) => {
+                  if (choice.kind === "conflict") {
+                    const conflictStyle = {
+                      "--left-accent": CREW_CATALOG[choice.left.triggeredBy].accent,
+                      "--right-accent": CREW_CATALOG[choice.right.triggeredBy].accent,
+                    } as CSSProperties;
+                    return (
+                      <fieldset
+                        className="conflict-choice"
+                        style={conflictStyle}
+                        key={choice.id}
+                      >
+                        <legend>
+                          <em>CREW DIVIDED · 船員分歧</em>
+                          <strong>{choice.prompt}</strong>
+                          <small>{choice.detail}</small>
+                        </legend>
+                        <div className="conflict-choice__sides">
+                          {([choice.left, choice.right] as const).map((side, sideIndex) => {
+                            const source = CREW_CATALOG[side.triggeredBy];
+                            const locked = Boolean(side.requires && !side.requires(state));
+                            return (
+                              <button
+                                className="conflict-choice__side"
+                                data-side={sideIndex === 0 ? "left" : "right"}
+                                style={{ "--side-accent": source.accent } as CSSProperties}
+                                type="button"
+                                disabled={locked}
+                                onClick={() => choose(side)}
+                                key={source.name}
+                              >
+                                <span className="conflict-choice__source">
+                                  <i aria-hidden="true">{source.sigil}</i>
+                                  <small>支持</small>
+                                  <strong>{source.name}</strong>
+                                </span>
+                                <span className="conflict-choice__copy">
+                                  <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
+                                  <small>{locked ? side.requirement : side.detail}</small>
+                                </span>
+                                <span className="conflict-choice__mark" aria-hidden="true">
+                                  {(index + 1).toString().padStart(2, "0")}{sideIndex === 0 ? "L" : "R"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          <span className="conflict-choice__versus" aria-hidden="true">VS</span>
+                        </div>
+                      </fieldset>
+                    );
+                  }
                   const locked = Boolean(choice.requires && !choice.requires(state));
                   const choiceTrigger = choice.triggeredBy
                     ? CREW_CATALOG[choice.triggeredBy]
