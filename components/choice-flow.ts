@@ -1,9 +1,11 @@
 import {
   applyFleetEffects,
   completeRecruitmentTransfer,
+  CREW_LOSS_CATALOG,
   MORTAL_CREW_IDS,
   requiredCrewBerthsForRecruitment,
   type CrewId,
+  type CrewLossCauseId,
   type CrewLossLedger,
   type CrewRoster,
   type CargoHold,
@@ -23,6 +25,17 @@ export type StatExtreme = "minimum" | "maximum";
 export const VOYAGE_STAT_MIN = 0;
 export const VOYAGE_STAT_MAX = 10;
 export const VOYAGE_STAT_BASELINE = 5;
+
+const DIVINE_WRATH_CAUSE_ID = "divineWrath" as CrewLossCauseId;
+
+// Keep the dedicated backlash cause available to the existing fleet and memorial
+// pipeline without coupling all ordinary fleet losses to the stat system.
+Object.assign(CREW_LOSS_CATALOG, {
+  [DIVINE_WRATH_CAUSE_ID]: {
+    kind: "death",
+    label: "神怒抵達極限後，遭海神掀起的浪牆與雷火吞沒",
+  },
+});
 
 export type StatBacklashEvent = {
   type: "stat-backlash";
@@ -132,24 +145,37 @@ function clampStat(value: number) {
   return Math.max(VOYAGE_STAT_MIN, Math.min(VOYAGE_STAT_MAX, value));
 }
 
-function buildBacklashFleetEffects(
+type BacklashFleetCrisis = {
+  effects: FleetEffect[];
+  narrative: string | null;
+};
+
+function buildBacklashFleetCrisis(
   current: ChoiceFlowState,
   nextStats: VoyageStats,
   statBacklashes: StatBacklashEvent[],
-): FleetEffect[] {
+): BacklashFleetCrisis {
   const wrathReachedMaximum = statBacklashes.some(
     (event) => event.stat === "wrath" && event.extreme === "maximum",
   );
-  if (!wrathReachedMaximum) return [];
+  if (!wrathReachedMaximum) return { effects: [], narrative: null };
 
   const mortalCandidates = MORTAL_CREW_IDS.filter(
     (crewId) => current.crew[crewId] === "aboard",
   );
-  if (mortalCandidates.length === 0) return [];
+  if (mortalCandidates.length === 0) {
+    return {
+      effects: [],
+      narrative:
+        "神怒越過極限。浪牆與雷火掃過空甲板，海沒有找到仍可奪走的凡人，只留下燒焦的纜繩。",
+    };
+  }
 
-  // 神怒到達 10 時，海上會真正收取代價。低人心代表船員無法協同避難，
-  // 因此危機可能從一名傷亡擴大為兩名。
-  let casualtyCount = nextStats.hearts <= 2 ? 2 : 1;
+  // 低人心代表船員無法協同避難；即使人心本身在連鎖反噬中
+  // 被重設，危機仍記得反噬前已經存在的崩潰。
+  const cohesionCollapsed =
+    current.stats.hearts <= 2 || nextStats.hearts <= 2;
+  let casualtyCount = cohesionCollapsed ? 2 : 1;
 
   // 已完成海神贖罪，或已把特殊能力納入公開規則，都能替船隊擋下一層災難。
   const mitigations = [
@@ -160,16 +186,29 @@ function buildBacklashFleetEffects(
 
   casualtyCount = Math.max(0, casualtyCount - mitigations);
   casualtyCount = Math.min(casualtyCount, mortalCandidates.length);
-  if (casualtyCount === 0) return [];
 
-  return [
-    {
-      type: "casualties",
-      count: casualtyCount,
-      candidates: mortalCandidates,
-      causeId: "thunderWreck",
-    },
-  ];
+  if (casualtyCount === 0) {
+    return {
+      effects: [],
+      narrative:
+        "神怒越過極限，浪牆與雷火同時壓向船隊；但你先前完成的贖罪與船上規則逐層接住災難，這一次沒有人被海奪走。",
+    };
+  }
+
+  return {
+    effects: [
+      {
+        type: "casualties",
+        count: casualtyCount,
+        candidates: mortalCandidates,
+        causeId: DIVINE_WRATH_CAUSE_ID,
+      },
+    ],
+    narrative:
+      casualtyCount === 1
+        ? "神怒越過極限。海神掀起沒有風向的浪牆，一道雷火擊斷索具；當甲板重新浮出水面，一個名字已經沒有回答。"
+        : "神怒越過極限，而崩潰的人心讓避難口令彼此衝突。浪牆與雷火從兩側合攏，兩個名字被同一聲巨響從航海簿上撕走。",
+  };
 }
 
 export function applyResolvedChoice<TState extends ChoiceFlowState>(
@@ -236,14 +275,14 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
     });
   }
 
-  const backlashEffects = buildBacklashFleetEffects(
+  const backlashCrisis = buildBacklashFleetCrisis(
     current,
     nextStats,
     statBacklashes,
   );
   const fleet = applyFleetEffects(
     current,
-    [...(resolved.effects ?? []), ...backlashEffects],
+    [...(resolved.effects ?? []), ...backlashCrisis.effects],
     {
       scene: sceneTitle,
     },
@@ -282,7 +321,9 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
       fromSceneId: current.sceneId,
       nextSceneId: resolved.nextSceneId,
       choiceLabel: resolved.choiceLabel,
-      result: resolved.result,
+      result: backlashCrisis.narrative
+        ? `${resolved.result}\n\n${backlashCrisis.narrative}`
+        : resolved.result,
       fleetEvents: fleet.events,
       statBacklashes,
       statChanges: {
