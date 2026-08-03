@@ -1,6 +1,7 @@
 import {
   applyFleetEffects,
   completeRecruitmentTransfer,
+  MORTAL_CREW_IDS,
   requiredCrewBerthsForRecruitment,
   type CrewId,
   type CrewLossLedger,
@@ -131,6 +132,46 @@ function clampStat(value: number) {
   return Math.max(VOYAGE_STAT_MIN, Math.min(VOYAGE_STAT_MAX, value));
 }
 
+function buildBacklashFleetEffects(
+  current: ChoiceFlowState,
+  nextStats: VoyageStats,
+  statBacklashes: StatBacklashEvent[],
+): FleetEffect[] {
+  const wrathReachedMaximum = statBacklashes.some(
+    (event) => event.stat === "wrath" && event.extreme === "maximum",
+  );
+  if (!wrathReachedMaximum) return [];
+
+  const mortalCandidates = MORTAL_CREW_IDS.filter(
+    (crewId) => current.crew[crewId] === "aboard",
+  );
+  if (mortalCandidates.length === 0) return [];
+
+  // 神怒到達 10 時，海上會真正收取代價。低人心代表船員無法協同避難，
+  // 因此危機可能從一名傷亡擴大為兩名。
+  let casualtyCount = nextStats.hearts <= 2 ? 2 : 1;
+
+  // 已完成海神贖罪，或已把特殊能力納入公開規則，都能替船隊擋下一層災難。
+  const mitigations = [
+    Boolean(current.flags.poseidonAppeased),
+    Boolean(current.flags.giantGuard) && current.crew.polyphemus === "aboard",
+    Boolean(current.flags.eidotheaTrust) && current.crew.eidothea === "aboard",
+  ].filter(Boolean).length;
+
+  casualtyCount = Math.max(0, casualtyCount - mitigations);
+  casualtyCount = Math.min(casualtyCount, mortalCandidates.length);
+  if (casualtyCount === 0) return [];
+
+  return [
+    {
+      type: "casualties",
+      count: casualtyCount,
+      candidates: mortalCandidates,
+      causeId: "thunderWreck",
+    },
+  ];
+}
+
 export function applyResolvedChoice<TState extends ChoiceFlowState>(
   current: TState,
   resolved: ResolvedVoyageChoice,
@@ -194,9 +235,19 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
       );
     });
   }
-  const fleet = applyFleetEffects(current, resolved.effects, {
-    scene: sceneTitle,
-  });
+
+  const backlashEffects = buildBacklashFleetEffects(
+    current,
+    nextStats,
+    statBacklashes,
+  );
+  const fleet = applyFleetEffects(
+    current,
+    [...(resolved.effects ?? []), ...backlashEffects],
+    {
+      scene: sceneTitle,
+    },
+  );
   const waitingRecruit = fleet.events.find(
     (event) => event.type === "crew-waiting" && event.crewId,
   );
