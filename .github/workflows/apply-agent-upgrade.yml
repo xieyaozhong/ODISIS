@@ -3,18 +3,23 @@ name: Apply oracle romance upgrade
 on:
   push:
     branches: ["agent/oracle-romance-hidden-endings"]
+  pull_request:
+    branches: ["main"]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   apply-and-validate:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout branch
+      - name: Checkout feature branch
         uses: actions/checkout@v6
         with:
+          ref: agent/oracle-romance-hidden-endings
           fetch-depth: 0
 
       - name: Apply source patches
