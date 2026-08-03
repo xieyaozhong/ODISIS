@@ -12,6 +12,9 @@ const EVENT_ART_FILES = [
   "sirens-storm.png",
   "homecoming.png",
   "endings.png",
+  "crew-rivalry.png",
+  "giant-hunger.png",
+  "proteus-egypt.png",
 ];
 
 test("exports a complete Odyssey game shell", async () => {
@@ -40,10 +43,14 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /特殊招募/);
   assert.match(component, /odisis-voyage-v3/);
   assert.match(component, /阿格門農支線/);
+  assert.match(component, /普洛透斯支線/);
+  assert.match(component, /弔念者石碑/);
   assert.match(component, /倖存者尾聲/);
   assert.match(fleetEngine, /polyphemus/);
   assert.match(fleetEngine, /circe/);
   assert.match(fleetEngine, /cassandra/);
+  assert.match(fleetEngine, /eidothea/);
+  assert.match(fleetEngine, /giantHunger/);
   assert.match(fleetEngine, /CREW_LOSS_CATALOG/);
   assert.match(fleetEngine, /buildSurvivorEpilogues/);
   assert.match(fleetEngine, /CARGO_CAPACITY = 8/);
@@ -83,7 +90,7 @@ test("keeps every branch connected to a real scene", async () => {
     ...component.matchAll(/next: "([a-z]+\d+)"/g),
   ].map((match) => match[1]);
 
-  assert.equal(sceneKeys.size, 33);
+  assert.equal(sceneKeys.size, 43);
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("s")).sort(),
     Array.from({ length: 23 }, (_, index) =>
@@ -98,11 +105,23 @@ test("keeps every branch connected to a real scene", async () => {
     [...sceneKeys].filter((key) => key.startsWith("ag")).sort(),
     ["ag01", "ag02", "ag03", "ag04", "ag05"],
   );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("pr")).sort(),
+    ["pr01", "pr02", "pr03", "pr04", "pr05"],
+  );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("ci")).sort(),
+    ["ci01", "ci02", "ci03", "ci04", "ci05"],
+  );
   assert.deepEqual(nextTargets.filter((target) => !sceneKeys.has(target)), []);
 
   for (const target of ["ag01", "ag02", "ag03", "ag04", "ag05", "s03"]) {
     assert.match(component, new RegExp(`next: "${target}"`));
   }
+  for (const target of ["pr01", "pr02", "pr03", "pr04", "pr05", "ci02", "ci03", "ci04", "ci05"]) {
+    assert.match(component, new RegExp(`next: "${target}"`));
+  }
+  assert.match(component, /return hasCrew\(state, "cassandra"\) \? "ci01" : "s03"/);
 });
 
 test("requires a concrete cause for every crew loss effect", async () => {
@@ -121,7 +140,7 @@ test("requires a concrete cause for every crew loss effect", async () => {
   );
 });
 
-test("assigns unique, readable event art metadata to all 33 scenes", async () => {
+test("assigns unique, readable event art metadata to all 43 scenes", async () => {
   const component = await readFile(
     new URL("components/OdysseyGame.tsx", root),
     "utf8",
@@ -148,15 +167,15 @@ test("assigns unique, readable event art metadata to all 33 scenes", async () =>
     });
   });
 
-  assert.equal(artByScene.size, 33);
+  assert.equal(artByScene.size, 43);
   const art = [...artByScene.values()];
   assert.deepEqual(
     [...new Set(art.map((entry) => entry.file))].sort(),
     [...EVENT_ART_FILES].sort(),
   );
-  assert.equal(new Set(art.map((entry) => entry.caption)).size, 33);
-  assert.equal(new Set(art.map((entry) => entry.sigil)).size, 33);
-  assert.equal(new Set(art.map((entry) => entry.focal)).size, 33);
+  assert.equal(new Set(art.map((entry) => entry.caption)).size, 43);
+  assert.equal(new Set(art.map((entry) => entry.sigil)).size, 43);
+  assert.equal(new Set(art.map((entry) => entry.focal)).size, 43);
   art.forEach((entry) => {
     assert.match(entry.caption, /[\u3400-\u9fff]/);
     assert.match(entry.sigil, /^[\u3400-\u9fff]{1,2}$/);
@@ -179,4 +198,22 @@ test("assigns unique, readable event art metadata to all 33 scenes", async () =>
     /assetBase \+ "\/images\/events\/" \+ scene\.art\.file/,
   );
   assert.match(component, /<img[\s\S]+?alt=""[\s\S]+?<figcaption>/);
+});
+
+test("marks crew-triggered incidents and renders the ending memorial", async () => {
+  const [component, styles] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("app/globals.css", root), "utf8"),
+  ]);
+
+  assert.ok([...component.matchAll(/triggeredBy: "[a-z]+"/g)].length >= 15);
+  assert.match(component, /story-card--crew-triggered/);
+  assert.match(component, /choice--crew-triggered/);
+  assert.match(component, /crew-trigger-banner/);
+  assert.match(component, /memorial-stele/);
+  assert.match(component, /CREW_LOSS_CATALOG\[loss\.causeId\]\.label/);
+  assert.match(styles, /--crew-accent/);
+  assert.match(styles, /\.story-card--crew-triggered/);
+  assert.match(styles, /\.choice--crew-triggered/);
+  assert.match(styles, /\.memorial-stele/);
 });

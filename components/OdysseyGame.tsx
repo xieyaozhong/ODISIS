@@ -69,6 +69,7 @@ type Choice = {
   requirement?: string;
   visible?: (state: GameState) => boolean;
   tag?: string;
+  triggeredBy?: CrewId;
 };
 
 type EventArtFile =
@@ -79,7 +80,10 @@ type EventArtFile =
   | "witch-underworld.png"
   | "sirens-storm.png"
   | "homecoming.png"
-  | "endings.png";
+  | "endings.png"
+  | "crew-rivalry.png"
+  | "giant-hunger.png"
+  | "proteus-egypt.png";
 
 type SceneArt = {
   file: EventArtFile;
@@ -96,6 +100,7 @@ type Scene = {
   art: SceneArt;
   body: string[] | ((state: GameState) => string[]);
   choices: Choice[];
+  triggeredBy?: CrewId;
   ending?: {
     number: string;
     epithet: string;
@@ -121,6 +126,16 @@ function createInitialState(): GameState {
     lastFleetEvents: [],
     choicesMade: 0,
   };
+}
+
+function afterAgamemnon(state: GameState) {
+  return hasCrew(state, "cassandra") ? "ci01" : "s03";
+}
+
+function giveTideShell(state: GameState): FleetEffect[] {
+  return hasItem(state, "tideShell")
+    ? []
+    : [{ type: "item", itemId: "tideShell", amount: 1 }];
 }
 
 const SCENES: Record<string, Scene> = {
@@ -454,13 +469,13 @@ const SCENES: Record<string, Scene> = {
         detail: "讓獅旗替你擋住追擊者，直到家鄉方向只剩自己的風。",
         requires: (state) => hasItem(state, "atreusSeal"),
         requirement: "需要阿特柔斯獅印",
-        outcome: {
-          next: "s03",
+        outcome: (state) => ({
+          next: afterAgamemnon(state),
           delta: { wit: 1 },
           flags: ["partedInHonor"],
           effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
           result: "王印讓護航船沒有追問你的突然轉向。破曉前，東方只剩一點獅旗。",
-        },
+        }),
       },
       {
         label: "聽從紅線的預兆，夜裡安靜離開",
@@ -468,19 +483,19 @@ const SCENES: Record<string, Scene> = {
         requires: (state) =>
           hasCrew(state, "cassandra") || hasItem(state, "cassandraThread"),
         requirement: "需要卡珊德拉或她留下的紅線",
-        outcome: {
-          next: "s03",
+        outcome: (state) => ({
+          next: afterAgamemnon(state),
           delta: { hearts: 1, wrath: -1 },
           flags: ["avoidedAtreusWake"],
           effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
           result: "你沒有吹分航號。黑船像從夢裡退出，卡珊德拉則在天亮前剪斷最後一個結。",
-        },
+        }),
       },
       {
         label: "與阿格門農競帆，直到暴風拆散船隊",
         detail: "讓兩位攻下特洛伊的王，最後仍以速度決定誰先轉身。",
-        outcome: {
-          next: "s03",
+        outcome: (state) => ({
+          next: afterAgamemnon(state),
           delta: { wit: 1, wrath: 1 },
           flags: ["stormParting"],
           effects: [
@@ -488,7 +503,7 @@ const SCENES: Record<string, Scene> = {
             { type: "item", itemId: "blackWine", amount: 1 },
           ],
           result: "兩支艦隊把帆推到極限。暴風替勝負落幕，也從你的甲板帶走一個名字。",
-        },
+        }),
       },
       {
         label: "拖走一艘受創的邁錫尼船，再獨自轉西",
@@ -496,7 +511,7 @@ const SCENES: Record<string, Scene> = {
         requires: (state) => aboardCrew(state).length >= 3,
         requirement: "需要至少 3 名船員",
         outcome: (state) => ({
-          next: "s03",
+          next: afterAgamemnon(state),
           delta: { hearts: 1 },
           flags: ["savedArgives"],
           effects: [
@@ -508,6 +523,64 @@ const SCENES: Record<string, Scene> = {
           ],
           result: "受創王船重新升帆，你的斷纜卻帶走一名救援者。阿格門農送來獅印，兩支船隊從此分航。",
         }),
+      },
+    ],
+  },
+  ci01: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "兩把短劍因錯置的佔有欲出鞘，預言者站在爭端之外，拒絕成為任何人的戰利品。",
+      sigil: "爭",
+      focal: "20% 47%",
+    },
+    index: 2,
+    chapter: "船員事件｜紅線",
+    location: "深夜甲板",
+    title: "她不是任何人的戰利品",
+    triggeredBy: "cassandra",
+    body: [
+      "兩名水手為了爭取替卡珊德拉值夜護衛而拔刀，把她的注意當成另一份戰功。卡珊德拉沒有違反船規；失序的是把同伴當成獎賞的人。",
+      "若你不替這艘船定下界線，預言尚未殺人，嫉妒就會先動手。",
+    ],
+    choices: [
+      {
+        label: "授予卡珊德拉航向發言權，處分拔刀者",
+        detail: "讓她不只被聽見，也有權改變命令。",
+        triggeredBy: "cassandra",
+        outcome: {
+          next: "s03",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["cassandraAuthority"],
+          result: "卡珊德拉親自排定更次。拔刀者被分到相反船舷，第一次明白她不是可爭奪的獎賞。",
+        },
+      },
+      {
+        label: "重排床位與班次，命兩人向全船道歉",
+        detail: "把私人敵意變成公開承擔。",
+        outcome: {
+          next: "s03",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["deckAccord"],
+          result: "兩人交出短劍，在眾人面前承認錯的是自己的佔有欲。甲板重新有了規矩。",
+        },
+      },
+      {
+        label: "把它當成水手間的私事",
+        detail: "不插手，也等於允許最鋒利的人定規則。",
+        outcome: {
+          next: "s03",
+          delta: { hearts: -2, wrath: 1 },
+          flags: ["ignoredDeckRivalry"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: MORTAL_CREW_IDS.filter((crewId) => crewId !== "cassandra"),
+              causeId: "deckRivalry",
+            },
+          ],
+          result: "短劍在換更鐘響前見血。一名水手倒下，卡珊德拉則把這個本可阻止的名字刻進紅線。",
+        },
       },
     ],
   },
@@ -675,6 +748,7 @@ const SCENES: Record<string, Scene> = {
         label: "以苦鹽醒酒，邀波呂斐摩斯看見島外的海",
         detail: "把怪物當成能作出選擇的人，賭一位敵人也能成為同伴。",
         tag: "特殊招募",
+        triggeredBy: "polyphemus",
         visible: (state) =>
           Boolean(state.flags.guestMercy) &&
           !state.flags.plunderedCave &&
@@ -684,7 +758,7 @@ const SCENES: Record<string, Scene> = {
           hasItem(state, "lotusSalt") &&
           !hasCrew(state, "polyphemus"),
         outcome: {
-          next: "s06",
+          next: "ci02",
           delta: { wit: 1, hearts: 1, wrath: -1 },
           flags: ["cyclopsCrew", "nameless"],
           effects: [
@@ -695,6 +769,81 @@ const SCENES: Record<string, Scene> = {
           ],
           result: "苦鹽讓巨人從酒與怒火中醒來。他推開石門，也第一次主動踏上比洞穴更大的世界。",
         },
+      },
+    ],
+  },
+  ci02: {
+    art: {
+      file: "giant-hunger.png",
+      caption: "獨眼巨人擋住崖石，也壓住三排槳位；空甕提醒眾人，保護從來不是沒有代價。",
+      sigil: "飢",
+      focal: "36% 43%",
+    },
+    index: 5,
+    chapter: "船員事件｜巨人",
+    location: "離開獨眼島的甲板",
+    title: "三排槳位，一張嘴",
+    triggeredBy: "polyphemus",
+    body: [
+      "波呂斐摩斯一坐下便佔去三排槳位，一餐也等於數名水手。船身更沉，貨艙的乾餅以肉眼可見的速度消失。",
+      "他能接住落下的巨石；斷糧時，也可能把落單的人重新看成獵物。你必須先決定，怪物如何成為同伴。",
+    ],
+    choices: [
+      {
+        label: "拆除貨架，劃定巨人席位並給雙份口糧",
+        detail: "用空間與補給，換一面活著的城牆。",
+        triggeredBy: "polyphemus",
+        requires: (state) => (state.cargo.rations ?? 0) >= 2,
+        requirement: "需要 2 份最後軍糧",
+        outcome: {
+          next: "s06",
+          delta: { hearts: 1 },
+          flags: ["giantFed", "giantGuard"],
+          effects: [{ type: "item", itemId: "rations", amount: -2 }],
+          result: "三排槳座被綁成巨人的平台。波呂斐摩斯吃完雙份乾糧，承諾第一塊飛石由他接住。",
+        },
+      },
+      {
+        label: "訂下先守夜、後加餐的同桌契約",
+        detail: "讓力量先為全船工作，再由全船供養力量。",
+        triggeredBy: "polyphemus",
+        requires: (state) => (state.cargo.rations ?? 0) >= 1 && state.stats.wit >= 4,
+        requirement: "需要 1 份最後軍糧與智謀 4",
+        outcome: {
+          next: "s06",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["giantQuarter", "giantGuard"],
+          effects: [{ type: "item", itemId: "rations", amount: -1 }],
+          result: "巨人把守夜刻進船舷，每完成一更才領一餐。水手仍害怕他，卻知道規則也約束怪物。",
+        },
+      },
+      {
+        label: "拒絕額外配給，讓他自己在夜裡找吃的",
+        detail: "把糧食留給凡人，也把落單者留給飢餓。",
+        triggeredBy: "polyphemus",
+        outcome: (state) =>
+          (state.cargo.rations ?? 0) > 0
+            ? {
+                next: "s06",
+                delta: { hearts: -1, wrath: 1 },
+                flags: ["giantUnfed"],
+                effects: [{ type: "item", itemId: "rations", amount: -1 }],
+                result: "波呂斐摩斯在黑暗裡撕開最後一袋乾糧。沒有人死亡，但貨艙從此要上鎖。",
+              }
+            : {
+                next: "s06",
+                delta: { hearts: -2, wrath: 1 },
+                flags: ["giantUnfed"],
+                effects: [
+                  {
+                    type: "casualties",
+                    count: 1,
+                    candidates: MORTAL_CREW_IDS,
+                    causeId: "giantHunger",
+                  },
+                ],
+                result: "斷糧夜裡少了一名守艙者。波呂斐摩斯沒有否認，甲板也再沒有人敢背對他睡。",
+              },
       },
     ],
   },
@@ -782,6 +931,400 @@ const SCENES: Record<string, Scene> = {
           flags: ["hidWind"],
           effects: [{ type: "item", itemId: "windBag", amount: -1 }],
           result: "你睡著的那一刻，有人割開袋繩。家鄉的燈火開始後退。",
+        },
+      },
+      {
+        label: "循紅帆南下法羅斯，尋找墨涅拉俄斯",
+        detail: "追上一位同樣迷航的王，向善變的海老人索取歸途。",
+        tag: "普洛透斯支線",
+        requires: (state) => hasItem(state, "windBag"),
+        requirement: "需要風神皮袋",
+        outcome: {
+          next: "pr01",
+          delta: { wit: 1 },
+          flags: ["proteusRoute"],
+          effects: [{ type: "item", itemId: "windBag", amount: -1 }],
+          result: "你放出一股南風追逐斯巴達紅帆。伊薩卡再次退到身後，埃及的砂岸從霧裡升起。",
+        },
+      },
+    ],
+  },
+  pr01: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "紅帆與黑帆一同困在法羅斯的無風海面，海豹群守著比淡水更難取得的答案。",
+      sigil: "砂",
+      focal: "17% 53%",
+    },
+    index: 7,
+    chapter: "法羅斯岔歌 I",
+    location: "埃及外海・法羅斯島",
+    title: "沒有風的王",
+    body: [
+      "南星把你帶到法羅斯。墨涅拉俄斯的紅船已被逆風釘在島邊二十日；海豹滿灘，淡水與軍糧卻快見底。",
+      "一位王可以把另一位王當盟友、鏡子，或獵物。岸邊每一道腳印都在問你選哪一種。",
+    ],
+    choices: [
+      {
+        label: "出示阿特柔斯王印，與墨涅拉俄斯合營",
+        detail: "用兄長的印記打開弟弟的補給與信任。",
+        requires: (state) => hasItem(state, "atreusSeal"),
+        requirement: "需要阿特柔斯獅印",
+        outcome: {
+          next: "pr02",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["menelausTrust"],
+          result: "墨涅拉俄斯認出王印，也看出你沒能帶阿格門農回家。兩艘船第一次把糧袋放在同一塊帆布上。",
+        },
+      },
+      {
+        label: "把一份口糧分給兩艘船",
+        detail: "在斷糧前，先讓斯巴達人知道你願意共同挨餓。",
+        requires: (state) => (state.cargo.rations ?? 0) >= 1,
+        requirement: "需要 1 份最後軍糧",
+        outcome: {
+          next: "pr02",
+          delta: { hearts: 1 },
+          flags: ["pharosSharedBread"],
+          effects: [{ type: "item", itemId: "rations", amount: -1 }],
+          result: "一袋乾餅分成兩個王國的份量。沒有人吃飽，卻有人開始相信能一起離開。",
+        },
+      },
+      {
+        label: "與斯巴達人一起把船拖上高灘",
+        detail: "先讓兩支船隊流同樣的汗，再談誰指揮誰。",
+        outcome: {
+          next: "pr02",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["sharedPharosLabor"],
+          result: "黑船與紅船並排躺上高灘。黃昏時，一名海神之女從海豹群間走向你們。",
+        },
+      },
+      {
+        label: "繼續等待北風，把糧食留給自己的船",
+        detail: "守住補給，賭海會比飢餓先改變心意。",
+        outcome: {
+          next: "pr02",
+          delta: { hearts: -2, wrath: 1 },
+          effects: [{ type: "casualties", count: 1, causeId: "pharosStarvation" }],
+          result: "風沒有來。一名水手在第三個無火的清晨停止呼吸，海豹仍在岸上安穩睡著。",
+        },
+      },
+    ],
+  },
+  pr02: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "伊多忒亞把海豹皮放在礁石上，要求尋路者先回答自己為何需要答案。",
+      sigil: "豹",
+      focal: "37% 57%",
+    },
+    index: 7,
+    chapter: "法羅斯岔歌 II",
+    location: "法羅斯海豹灘",
+    title: "海神之女的條件",
+    body: [
+      "海豹群間走出伊多忒亞。她說父親普洛透斯知道離島方法，但你必須在他變成獅、蛇、野豬與巨浪時仍緊扣不放。",
+      "她把濕重的海豹皮交到你手裡，先問：你要答案，是為船員回家，還是讓海再次服從國王？",
+    ],
+    choices: [
+      {
+        label: "發誓不傷普洛透斯，並妥善保存海豹皮",
+        detail: "先替捕捉定下界線，才披上偽裝。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "pr03",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["eidotheaOath"],
+          effects: [{ type: "item", itemId: "sealSkin", amount: 1 }],
+          result: "伊多忒亞把最完整的皮交給你。鹽腥氣令人作嘔，誓言卻讓她沒有移開視線。",
+        },
+      },
+      {
+        label: "承認自己害怕再失去任何名字",
+        detail: "不用王的理由回答，只說一名倖存者的恐懼。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "pr03",
+          delta: { hearts: 1 },
+          flags: ["truthBeforeProteus"],
+          effects: [{ type: "item", itemId: "sealSkin", amount: 1 }],
+          result: "海神之女沒有安慰你，只教眾人用四種繩結抓住四種恐懼。",
+        },
+      },
+      {
+        label: "以特洛伊勝者身分命她帶路",
+        detail: "把神祕當成另一座必須攻下的城。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "pr03",
+          delta: { wit: 1, hearts: -1, wrath: 1 },
+          flags: ["pressedEidothea"],
+          effects: [{ type: "item", itemId: "sealSkin", amount: 1 }],
+          result: "伊多忒亞照做，卻只告訴你最必要的口令。被強迫的嚮導不會替國王補上盲點。",
+        },
+      },
+      {
+        label: "讓卡珊德拉驗證她的預言",
+        detail: "讓兩位從未被國王好好相信的預言者先彼此確認。",
+        triggeredBy: "cassandra",
+        visible: (state) => hasCrew(state, "cassandra"),
+        outcome: {
+          next: "pr03",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["prophetsRecognize"],
+          effects: [{ type: "item", itemId: "sealSkin", amount: 1 }],
+          result: "卡珊德拉與伊多忒亞各說出對方下一句。兩人沒有驚訝，只把最安全的海豹皮留給水手。",
+        },
+      },
+    ],
+  },
+  pr03: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "獅爪、蛇身與巨浪疊在同一個老人身上，每次變形都試圖讓抓住他的人懷疑自己的手。",
+      sigil: "變",
+      focal: "54% 43%",
+    },
+    index: 8,
+    chapter: "法羅斯岔歌 III",
+    location: "普洛透斯午睡的礁灘",
+    title: "抓住會變形的海",
+    body: [
+      "腐腥海豹皮蓋住眾人。普洛透斯醒來後依次變成獅、毒蛇、野豬與巨浪。",
+      "每一次變形，都有人以為手中抓著的已不是同一個對手。海老人等待的，正是第一雙鬆開的手。",
+    ],
+    choices: [
+      {
+        label: "依伊多忒亞的口令分配四組繩結",
+        detail: "讓每雙手只對一種變形負責。",
+        triggeredBy: "eidothea",
+        requires: (state) => hasItem(state, "sealSkin"),
+        requirement: "需要普洛透斯海豹皮",
+        outcome: {
+          next: "pr04",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["proteusDiscipline"],
+          result: "獅吼沒有打亂口令，浪形也沒有沖散繩結。老人終於恢復原貌，要求你只問真正想知道的事。",
+        },
+      },
+      {
+        label: "讓波呂斐摩斯一人壓住所有形體",
+        detail: "用怪物的重量，對抗海的每一張臉。",
+        triggeredBy: "polyphemus",
+        visible: (state) => hasCrew(state, "polyphemus"),
+        outcome: {
+          next: "pr04",
+          delta: { hearts: 1, wrath: 1 },
+          flags: ["giantHeldProteus"],
+          result: "普洛透斯變成巨浪，波呂斐摩斯便像礁石一樣抱緊他。兩位怪物第一次承認彼此的力量。",
+        },
+      },
+      {
+        label: "用蠻力逼所有人同時撲上去",
+        detail: "抓得越多，失手時被拖走的人也越多。",
+        outcome: {
+          next: "pr04",
+          delta: { hearts: -1, wrath: 2 },
+          effects: [{ type: "casualties", count: 1, causeId: "proteusTrial" }],
+          result: "海蛇與獅爪在同一瞬間反擊。一名水手沒有撐過變形，剩下的人以他的死亡換來答案。",
+        },
+      },
+      {
+        label: "鬆手救出被浪形捲走的水手",
+        detail: "先保住名字，再接受普洛透斯可能逃走。",
+        outcome: {
+          next: "pr04",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["proteusMercy"],
+          result: "你放開海老人，抓住水手。普洛透斯本可逃走，卻在伊多忒亞的注視下重新走回黑礁。",
+        },
+      },
+    ],
+  },
+  pr04: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "退潮黑礁上，海老人只肯交出一個完整答案；諸王的命運與全船的歸途不能同時被問完。",
+      sigil: "言",
+      focal: "69% 54%",
+    },
+    index: 8,
+    chapter: "法羅斯岔歌 IV",
+    location: "退潮後的黑礁",
+    title: "海老人只回答一次",
+    body: (state) => [
+      "普洛透斯恢復老人形貌。他說墨涅拉俄斯必須補足祭禮，而你的歸途要靠安撫海，不是戰勝海。",
+      state.flags.agamemnonRoute
+        ? "他也看見阿格門農的浴池與獵網。你追過那面獅旗，現在只能決定要不要再追問它的終點。"
+        : "他也看見特洛伊諸王散落在不同海岸。你只能再帶走一個完整答案。",
+    ],
+    choices: [
+      {
+        label: "問全船活著回家的潮序",
+        detail: "把唯一的答案留給仍在呼吸的人。",
+        outcome: {
+          next: "pr05",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["proteusCrewFirst"],
+          effects: [{ type: "item", itemId: "tideShell", amount: 1 }],
+          result: "普洛透斯把潮序吹進一枚青綠貝殼。只要有人願意傾聽，貝內就會說出下一道安全浪脊。",
+        },
+      },
+      {
+        label: "追問阿格門農與特洛伊諸王的命運",
+        detail: "讓另一位王的失敗，成為你回家後不重犯的警告。",
+        outcome: {
+          next: "pr05",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["proteusKings"],
+          result: "海老人說阿格門農會死在熟悉的門內，因為他把聽見警告誤當成相信警告。墨涅拉俄斯低頭記住每個字。",
+        },
+      },
+      {
+        label: "逼問擊敗波塞頓的方法",
+        detail: "把歸途仍當成一場必須贏下的戰爭。",
+        outcome: {
+          next: "pr05",
+          delta: { wrath: 2 },
+          flags: ["challengedSeaAtPharos"],
+          result: "普洛透斯只笑：你仍在問如何讓海跪下，而不是如何讓船浮著。遠處浪聲開始變重。",
+        },
+      },
+    ],
+  },
+  pr05: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "祭煙終於牽來北風，紅帆與黑帆在法羅斯外海分開，潮汐之女站在兩條歸途之間。",
+      sigil: "潮",
+      focal: "86% 51%",
+    },
+    index: 9,
+    chapter: "法羅斯岔歌 V",
+    location: "法羅斯北岸",
+    title: "墨涅拉俄斯的兩條海路",
+    body: [
+      "祭煙升起後，北風第一次碰到帆。墨涅拉俄斯願與你同行到航線分流處；一條路快，一條路讓兩艘船互相看得見。",
+      "伊多忒亞則站在舷梯旁。她能讀潮、借用他人形貌，也知道這些能力若沒有規則，會把一艘船變成互相猜疑的牢籠。",
+    ],
+    choices: [
+      {
+        label: "邀伊多忒亞成為海潮與變形航士",
+        detail: "把危險的能力帶上船，也承諾為它建立界線。",
+        tag: "特殊招募",
+        triggeredBy: "eidothea",
+        visible: (state) =>
+          Boolean(
+            state.flags.eidotheaOath ||
+              state.flags.truthBeforeProteus ||
+              state.flags.prophetsRecognize,
+          ) &&
+          state.stats.hearts >= 4 &&
+          state.stats.wrath <= 3 &&
+          !hasCrew(state, "eidothea"),
+        outcome: (state) => ({
+          next: "ci05",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["eidotheaCrew", "spartanAlliance"],
+          effects: [
+            { type: "recruit", crewId: "eidothea" },
+            ...giveTideShell(state),
+          ],
+          result: "伊多忒亞踏過舷板，先把自己的真名交給全船。墨涅拉俄斯升起紅帆，兩位王終於各自向家。",
+        }),
+      },
+      {
+        label: "共同補足祭禮，再與紅帆同行到分流處",
+        detail: "讓兩艘船彼此看得見，直到海老人說的潮線出現。",
+        outcome: {
+          next: "s09",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["pharosSacrifice", "spartanAlliance"],
+          result: "紅帆在左，黑帆在右。分流時，墨涅拉俄斯以槳擊盾，替你送出沒有王號的告別。",
+        },
+      },
+      {
+        label: "只帶走潮貝，搶第一陣北風先走",
+        detail: "拿走答案，不再為另一位王延誤。",
+        outcome: (state) => ({
+          next: "s09",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["stoleProteusBearing"],
+          effects: giveTideShell(state),
+          result: "黑船先吃滿北風。紅帆仍在後方縮小，潮貝則把你帶向一座冒著女巫煙霧的島。",
+        }),
+      },
+      {
+        label: "把阿特柔斯家族的預言全告訴墨涅拉俄斯",
+        detail: "至少讓最後一位兄弟，不再把警告留在門外。",
+        requires: (state) => Boolean(state.flags.proteusKings),
+        requirement: "需要海老人揭露諸王命運",
+        outcome: {
+          next: "s09",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["warnedMenelaus"],
+          result: "墨涅拉俄斯沒有要求證明。他當著全船重複預言，直到每名舵手都能在他遺忘時替他記住。",
+        },
+      },
+    ],
+  },
+  ci05: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "同一張水手的臉在霧裡出現兩次，海潮嚮導的天賦開始侵蝕每個人對熟悉面孔的信任。",
+      sigil: "幻",
+      focal: "82% 45%",
+    },
+    index: 9,
+    chapter: "船員事件｜變形",
+    location: "離開法羅斯的霧帶",
+    title: "你如何證明自己仍是自己",
+    triggeredBy: "eidothea",
+    body: [
+      "伊多忒亞化成一名受傷水手的模樣測試風向。恢復原形後，槳艙開始懷疑每一張臉。",
+      "她的能力能救船；沒有驗證規則時，也能讓恐慌把真正的同伴當成怪物。",
+    ],
+    choices: [
+      {
+        label: "每日更換口令，變形前後必須有兩名見證",
+        detail: "不禁止能力，先讓每次使用都可被驗證。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "s09",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["eidotheaTrust"],
+          result: "第一道口令是『我不獨自證明自己』。猜疑沒有消失，卻有了不必拔刀的出口。",
+        },
+      },
+      {
+        label: "禁止她在船上變形",
+        detail: "用清楚的限制保住秩序，也放棄一部分救命能力。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "s09",
+          delta: { hearts: -1, wrath: 1 },
+          flags: ["eidotheaBound"],
+          result: "伊多忒亞接受禁令，從此只用自己的臉說話。船員安心了，她也不再主動指出所有暗流。",
+        },
+      },
+      {
+        label: "秘密命她假扮水手，測試誰會背叛",
+        detail: "把變形變成陷阱，直到任何臉都不再值得相信。",
+        triggeredBy: "eidothea",
+        outcome: {
+          next: "s09",
+          delta: { wit: 1, hearts: -2 },
+          flags: ["shapeshifterTest"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: MORTAL_CREW_IDS,
+              causeId: "shapeshifterPanic",
+            },
+          ],
+          result: "測試在霧裡失控。有人為逃離一張熟悉又陌生的臉墜海，忠誠沒有被證明，只留下新的恐懼。",
         },
       },
     ],
@@ -885,6 +1428,20 @@ const SCENES: Record<string, Scene> = {
           result: "葡萄酒與油燃起黑煙。你們在嗆咳與碎石間逃出生天。",
         },
       },
+      {
+        label: "讓波呂斐摩斯接住崖石，撞開港口",
+        detail: "已付出的空間與雙份口糧，現在成為全船的盾。",
+        tag: "船員能力",
+        triggeredBy: "polyphemus",
+        visible: (state) =>
+          hasCrew(state, "polyphemus") && Boolean(state.flags.giantGuard),
+        outcome: {
+          next: "s09",
+          delta: { hearts: 1, wrath: 1 },
+          flags: ["giantHarborShield"],
+          result: "波呂斐摩斯用肩背接下第一塊崖石，再以斷桅撞開出口。這一次，巨人吞掉的是敵人的距離，不是船員。",
+        },
+      },
     ],
   },
   s09: {
@@ -898,8 +1455,10 @@ const SCENES: Record<string, Scene> = {
     chapter: "第九歌｜變形",
     location: "喀耳刻之島",
     title: "女巫的杯",
-    body: [
-      "酒一落喉，船員變成豬。女巫問你：是來求同伴，還是來求回家的路？",
+    body: (state) => [
+      state.flags.proteusRoute
+        ? "普洛透斯的潮序把北風送到埃埃亞島。酒一落喉，船員仍變成豬；海老人能指出島，不能替你回答女巫。"
+        : "酒一落喉，船員變成豬。女巫問你：是來求同伴，還是來求回家的路？",
       "她笑得像早已知道答案。",
     ],
     choices: [
@@ -986,6 +1545,7 @@ const SCENES: Record<string, Scene> = {
         label: "邀瑟西以女巫航士的身分同行",
         detail: "把和平誓約從島上帶到船上，讓曾經的敵人成為歸途的一部分。",
         tag: "特殊招募",
+        triggeredBy: "circe",
         visible: (state) =>
           Boolean(state.flags.circePact) &&
           hasItem(state, "molyRoot") &&
@@ -993,7 +1553,7 @@ const SCENES: Record<string, Scene> = {
           state.stats.wrath <= 3 &&
           !hasCrew(state, "circe"),
         outcome: {
-          next: "s11",
+          next: "ci03",
           delta: { wit: 1, hearts: 1, wrath: -1 },
           flags: ["circeCrew"],
           effects: [
@@ -1002,6 +1562,64 @@ const SCENES: Record<string, Scene> = {
             { type: "item", itemId: "underworldChart", amount: 1 },
           ],
           result: "瑟西把酒杯留在岸上，帶著冥海航圖踏過舷板。船員讓出位置，也讓出一點成見。",
+        },
+      },
+    ],
+  },
+  ci03: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "曾被變成豬的水手握刀守夜，女巫安睡在主桅下；真正先醒來的是沒有規則的恐懼。",
+      sigil: "咒",
+      focal: "47% 51%",
+    },
+    index: 11,
+    chapter: "船員事件｜女巫",
+    location: "離開埃埃亞島的第一夜",
+    title: "女巫在船上睡覺",
+    triggeredBy: "circe",
+    body: [
+      "瑟西睡在主桅下；曾被變成豬的人握刀守到天亮。恐懼有理由，但若沒有規則，它會比咒語先殺人。",
+      "她帶來解藥、冥海航圖與難以驗證的力量。你必須讓警戒不變成獵巫，也讓信任不等於盲目。",
+    ],
+    choices: [
+      {
+        label: "公開誓約、解藥與法器清單",
+        detail: "讓每個人知道女巫能做什麼，也知道她承諾不做什麼。",
+        triggeredBy: "circe",
+        outcome: {
+          next: "s11",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["circeDiscipline"],
+          result: "瑟西把解藥放在公共箱中，也允許兩名水手核對每一件法器。恐懼第一次能提出具體問題。",
+        },
+      },
+      {
+        label: "讓她住進有雙人見證的隔艙",
+        detail: "保留距離，但不把同伴囚成敵人。",
+        outcome: {
+          next: "s11",
+          delta: { wit: 1 },
+          flags: ["circeWitnesses"],
+          result: "每次開艙都有兩名見證。瑟西稱它麻煩，卻也承認規則比暗中監視更誠實。",
+        },
+      },
+      {
+        label: "默許恐慌者夜間搜艙",
+        detail: "讓猜疑自行證明它想相信的事。",
+        outcome: {
+          next: "s11",
+          delta: { hearts: -2, wrath: 1 },
+          flags: ["witchHunt"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: MORTAL_CREW_IDS,
+              causeId: "witchPanic",
+            },
+          ],
+          result: "黑暗裡有人高喊咒語，甲板立刻推擠。一名水手墜海，瑟西甚至還沒拿起魔杖。",
         },
       },
     ],
@@ -1146,6 +1764,7 @@ const SCENES: Record<string, Scene> = {
         label: "讓瑟西與歌者立下不獵食船員的禁誓",
         detail: "把最危險的聲音留在甲板上，也讓她第一次聽見別人的故事。",
         tag: "特殊招募",
+        triggeredBy: "circe",
         visible: (state) =>
           hasCrew(state, "circe") &&
           hasItem(state, "underworldChart") &&
@@ -1153,7 +1772,7 @@ const SCENES: Record<string, Scene> = {
           state.stats.hearts >= 4 &&
           !hasCrew(state, "ligeia"),
         outcome: {
-          next: "s13",
+          next: "ci04",
           delta: { wit: 1, hearts: 1 },
           flags: ["sirenCrew"],
           effects: [
@@ -1161,6 +1780,65 @@ const SCENES: Record<string, Scene> = {
             { type: "item", itemId: "sirenScore", amount: 1 },
           ],
           result: "利姬亞收起致命的高音，把潮汐唱給舵手聽。白骨海峽第一次送走一位活著的賽蓮。",
+        },
+      },
+    ],
+  },
+  ci04: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "有人為搶奪歌者附近的值更位置荒廢索具，致命的不是她的歌，而是把注意誤認成階級。",
+      sigil: "妒",
+      focal: "64% 49%",
+    },
+    index: 13,
+    chapter: "船員事件｜歌者",
+    location: "離開白骨海峽的甲板",
+    title: "歌聲不該決定值夜者",
+    triggeredBy: "ligeia",
+    body: [
+      "利姬亞只在報潮時歌唱，仍有水手為搶她附近的值更位置荒廢索具。危險不在她登船，而在有人把她的注意誤認成船上階級。",
+      "一條鬆掉的帆索已打傷舵手。下一次失職，海不會在意它起因是嫉妒還是迷戀。",
+    ],
+    choices: [
+      {
+        label: "以抽籤排班，騷擾者取消值更資格",
+        detail: "把靠近誰的特權，改回全船共同的工作。",
+        triggeredBy: "ligeia",
+        outcome: {
+          next: "s13",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["ligeiaAccord"],
+          result: "值更籤在所有人面前抽出。利姬亞不再是獎品，帆索也重新有人照看。",
+        },
+      },
+      {
+        label: "讓歌聲只負責報潮，不評判任何人",
+        detail: "把天賦放回航海，而不是船員的虛榮。",
+        triggeredBy: "ligeia",
+        outcome: {
+          next: "s13",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["sirenWatch"],
+          result: "利姬亞把每段旋律對應到風向與浪高。當歌聲有了共同用途，爭奪它的人顯得格外可笑。",
+        },
+      },
+      {
+        label: "讓挑戰者在桅索上自行決勝",
+        detail: "把紀律交給最敢冒險的人，直到甲板少一個名字。",
+        outcome: {
+          next: "s13",
+          delta: { hearts: -2, wrath: 1 },
+          flags: ["ignoredSirenRivalry"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: MORTAL_CREW_IDS,
+              causeId: "sirenRivalry",
+            },
+          ],
+          result: "械鬥從甲板爬上桅索。一名水手墜入黑海，利姬亞從此只在必要時開口。",
         },
       },
     ],
@@ -1227,12 +1905,26 @@ const SCENES: Record<string, Scene> = {
         label: "讓波呂斐摩斯拉住主桅，從浪牆上方越過",
         detail: "獨眼巨人把整艘船扛向一道連海怪都沒料到的航線。",
         tag: "船員能力",
+        triggeredBy: "polyphemus",
         visible: (state) => hasCrew(state, "polyphemus"),
         outcome: {
           next: "s14",
           delta: { hearts: 1, wrath: 1 },
           flags: ["cyclopsPassage"],
           result: "波呂斐摩斯以肩膀抵住斷裂的桅座。船越過浪峰時，怪物第一次救下人類。",
+        },
+      },
+      {
+        label: "聽伊多忒亞潮貝在兩個怪物之間的停頓",
+        detail: "沿普洛透斯留下的潮序，切過兩場災難都沒有呼吸的瞬間。",
+        triggeredBy: "eidothea",
+        requires: (state) => hasItem(state, "tideShell"),
+        requirement: "需要伊多忒亞潮貝",
+        outcome: {
+          next: "s14",
+          delta: { wit: 1, wrath: -1 },
+          flags: ["proteusCurrent"],
+          result: "潮貝的低鳴突然停止。你就在那一瞬轉舵，從海怪的視線與漩渦的吐息間滑過。",
         },
       },
     ],
@@ -1393,6 +2085,21 @@ const SCENES: Record<string, Scene> = {
                 ],
                 result: "雷霆擦過你落下。海神暫時把債留到下一次浪頭。",
               },
+      },
+      {
+        label: "讓伊多忒亞化作海豹，帶救生索穿過浪牆",
+        detail: "信任她受約束的變形能力，把每條散開的木筏重新連起來。",
+        tag: "船員能力",
+        triggeredBy: "eidothea",
+        visible: (state) =>
+          hasCrew(state, "eidothea") && Boolean(state.flags.eidotheaTrust),
+        outcome: {
+          next: "s17",
+          delta: { wit: 1, hearts: 1, wrath: -1 },
+          flags: ["fleetHome", "eidotheaRescue"],
+          effects: [{ type: "clearCargo" }],
+          result: "伊多忒亞先以自己的臉說出口令，再化作海豹躍入浪牆。救生索逐一繫回木筏，全船都看見危險能力如何在規則下救人。",
+        },
       },
     ],
   },
@@ -1617,6 +2324,7 @@ const SCENES: Record<string, Scene> = {
         label: "這一次，相信卡珊德拉指出的門",
         detail: "先疏散僕役與侍女，再從預言裡沒有染血的入口靠近舊弓。",
         tag: "船員能力",
+        triggeredBy: "cassandra",
         visible: (state) => hasCrew(state, "cassandra"),
         outcome: {
           next: "s21",
@@ -2110,6 +2818,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const survivorEpilogues = endingId
     ? buildSurvivorEpilogues(state, endingId)
     : [];
+  const sceneTrigger = scene.triggeredBy
+    ? CREW_CATALOG[scene.triggeredBy]
+    : null;
+  const sceneAccentStyle = sceneTrigger
+    ? ({ "--crew-accent": sceneTrigger.accent } as CSSProperties)
+    : undefined;
   const progress = Math.min(100, Math.round((scene.index / 23) * 100));
   const heroSrc = assetBase + "/images/odyssey-hero.png";
 
@@ -2418,7 +3132,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             onClick={() => setManifestOpen(false)}
           />
 
-          <article className={"story-card" + (scene.ending ? " story-card--ending" : "")}>
+          <article
+            className={[
+              "story-card",
+              scene.ending ? "story-card--ending" : "",
+              sceneTrigger ? "story-card--crew-triggered" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            style={sceneAccentStyle}
+          >
             {state.lastResult && (
               <div className="consequence" aria-live="polite">
                 <span>你的選擇留下了漣漪</span>
@@ -2432,6 +3155,21 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {sceneTrigger && (
+              <div className="crew-trigger-banner" aria-label={sceneTrigger.name + "相關人物事件"}>
+                <span className="crew-trigger-banner__sigil" aria-hidden="true">
+                  {sceneTrigger.sigil}
+                </span>
+                <span className="crew-trigger-banner__copy">
+                  <small className="crew-trigger-banner__label">CREW INCIDENT · 人物事件</small>
+                  <strong className="crew-trigger-banner__name">
+                    {sceneTrigger.name}的能力或處境觸發了這一幕
+                  </strong>
+                </span>
+                <span className="crew-trigger-banner__warning">專色外框標示人物相關風險與抉擇</span>
               </div>
             )}
 
@@ -2462,6 +3200,43 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             {scene.ending ? (
               <div className="ending-actions">
                 <p className="ending-epithet">{scene.ending.epithet}</p>
+                <section className="memorial-stele" aria-labelledby="memorial-title">
+                  <header className="memorial-stele__header">
+                    <div>
+                      <p className="memorial-stele__kicker">THE NAMES WE CARRY</p>
+                      <h2 className="memorial-stele__title" id="memorial-title">弔念者石碑</h2>
+                    </div>
+                    <strong className="memorial-stele__count">{fallenCrew.length} 名未歸者</strong>
+                  </header>
+                  {fallenCrew.length > 0 ? (
+                    <ul className="memorial-stele__list">
+                      {fallenCrew.map((crewId) => {
+                        const crew = CREW_CATALOG[crewId];
+                        const loss = state.crewLosses[crewId] ?? {
+                          causeId: "legacyUnknown" as const,
+                          scene: "舊航程",
+                        };
+                        return (
+                          <li className="memorial-stele__entry" key={crewId}>
+                            <span className="memorial-stele__name">
+                              {crew.sigil} · {crew.name}
+                            </span>
+                            <div>
+                              <p className="memorial-stele__cause">
+                                {CREW_LOSS_CATALOG[loss.causeId].label}
+                              </p>
+                              <i className="memorial-stele__scene">記於：{loss.scene}</i>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="memorial-stele__empty">
+                      碑面沒有新刻下的名字。你把所有同行者帶過了這條歸途。
+                    </p>
+                  )}
+                </section>
                 <section className="survivor-epilogues" aria-labelledby="survivor-title">
                   <header>
                     <div>
@@ -2499,13 +3274,20 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 </div>
               </div>
             ) : (
-              <div className="choices" aria-label="選擇下一步">
-                <p className="choices__prompt">你要怎麼做？</p>
+              <div className="choices" role="group" aria-labelledby="choices-prompt">
+                <p className="choices__prompt" id="choices-prompt">你要怎麼做？</p>
                 {visibleChoices.map((choice, index) => {
                   const locked = Boolean(choice.requires && !choice.requires(state));
+                  const choiceTrigger = choice.triggeredBy
+                    ? CREW_CATALOG[choice.triggeredBy]
+                    : null;
+                  const choiceAccentStyle = choiceTrigger
+                    ? ({ "--crew-accent": choiceTrigger.accent } as CSSProperties)
+                    : undefined;
                   return (
                     <button
-                      className="choice"
+                      className={"choice" + (choiceTrigger ? " choice--crew-triggered" : "")}
+                      style={choiceAccentStyle}
                       type="button"
                       disabled={locked}
                       onClick={() => choose(choice)}
@@ -2513,6 +3295,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     >
                       <span className="choice__number">{(index + 1).toString().padStart(2, "0")}</span>
                       <span className="choice__copy">
+                        {choiceTrigger && (
+                          <em className="choice__crew-source">
+                            {choiceTrigger.sigil} · {choiceTrigger.name}相關
+                          </em>
+                        )}
                         {choice.tag && <em className="choice__tag">{choice.tag}</em>}
                         <strong>{choice.label}</strong>
                         <small>{locked ? choice.requirement : choice.detail}</small>

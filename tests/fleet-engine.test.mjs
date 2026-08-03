@@ -7,6 +7,8 @@ import {
   buildSurvivorEpilogues,
   CARGO_CAPACITY,
   CARGO_CATALOG,
+  CREW_CATALOG,
+  CREW_LOSS_CATALOG,
   createInitialCargo,
   createInitialCrew,
   createInitialCrewLosses,
@@ -30,6 +32,17 @@ test("starts with six named sailors and two occupied cargo slots", () => {
   assert.equal(aboardCrew(fleet).length, 6);
   assert.equal(occupiedCargoSlots(fleet), 2);
   assert.equal(fleet.cargo.rations, 2);
+  assert.equal(fleet.crew.eidothea, "absent");
+});
+
+test("gives every crew profile a valid six-digit hex accent", () => {
+  const profiles = Object.values(CREW_CATALOG);
+
+  assert.equal(profiles.length, 13);
+  assert.equal(
+    profiles.every((profile) => /^#[0-9A-F]{6}$/i.test(profile.accent)),
+    true,
+  );
 });
 
 test("resolves casualties deterministically and never exceeds the crew aboard", () => {
@@ -97,6 +110,60 @@ test("recruits an absent special character once and never revives the dead", () 
     [{ type: "recruit", crewId: "circe" }],
   );
   assert.equal(noRevival.crew.circe, "dead");
+});
+
+test("recruits Eidothea and gives her an individualized fate in every ending", () => {
+  const joined = applyFleetEffects(createFleet(), [
+    { type: "recruit", crewId: "eidothea" },
+  ]);
+
+  assert.equal(hasCrew(joined, "eidothea"), true);
+  assert.match(joined.events[0].text, /伊多忒亞/);
+
+  const texts = ["e1", "e2", "e3", "e4", "e5"].map((endingId) => {
+    const epilogue = buildSurvivorEpilogues(joined, endingId).find(
+      (entry) => entry.crewId === "eidothea",
+    );
+    assert.ok(epilogue);
+    assert.equal(epilogue.role, "海潮嚮導");
+    assert.ok(epilogue.text.length > 20);
+    return epilogue.text;
+  });
+
+  assert.equal(new Set(texts).size, 5);
+});
+
+test("records concrete hazard causes and exposes Proteus-route cargo", () => {
+  const hazardIds = [
+    "deckRivalry",
+    "giantHunger",
+    "witchPanic",
+    "sirenRivalry",
+    "shapeshifterPanic",
+    "proteusTrial",
+    "pharosStarvation",
+  ];
+
+  for (const causeId of hazardIds) {
+    assert.ok(CREW_LOSS_CATALOG[causeId]);
+    assert.ok(CREW_LOSS_CATALOG[causeId].label.length > 12);
+  }
+  assert.match(CREW_LOSS_CATALOG.deckRivalry.label, /爭風吃醋.*甲板決鬥/);
+  assert.match(CREW_LOSS_CATALOG.giantHunger.label, /波呂斐摩斯吞食/);
+  assert.match(CREW_LOSS_CATALOG.pharosStarvation.label, /法羅斯島.*飢餓/);
+  assert.equal(CARGO_CATALOG.sealSkin.kind, "偽裝");
+  assert.equal(CARGO_CATALOG.tideShell.kind, "航具");
+
+  const loss = applyFleetEffects(
+    createFleet(),
+    [{ type: "kill", crewIds: ["polites"], causeId: "deckRivalry" }],
+    { scene: "深夜甲板" },
+  );
+  assert.deepEqual(loss.crewLosses.polites, {
+    causeId: "deckRivalry",
+    scene: "深夜甲板",
+  });
+  assert.match(loss.events[0].text, /甲板決鬥/);
 });
 
 test("caps the cargo hold at eight item types and never creates negative stock", () => {
