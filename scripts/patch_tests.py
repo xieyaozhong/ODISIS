@@ -3,6 +3,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def replace_once(path: str, old: str, new: str) -> None:
+    file_path = ROOT / path
+    text = file_path.read_text(encoding="utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise RuntimeError(f"{path}: expected one match, found {count}: {old[:80]!r}")
+    file_path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
 def append_once(path: str, marker: str, content: str) -> None:
     file_path = ROOT / path
     text = file_path.read_text(encoding="utf-8")
@@ -10,6 +19,27 @@ def append_once(path: str, marker: str, content: str) -> None:
         return
     file_path.write_text(text + content, encoding="utf-8")
 
+
+replace_once(
+    "tests/rendered-html.test.mjs",
+    "assert.equal(sceneKeys.size, 64);",
+    "assert.equal(sceneKeys.size, 68);",
+)
+replace_once(
+    "tests/rendered-html.test.mjs",
+    '''    ["e1", "e2", "e3", "e4", "e5"],''',
+    '''    ["e1", "e2", "e3", "e4", "e5", "e6", "e7"],''',
+)
+replace_once(
+    "tests/rendered-html.test.mjs",
+    '''test("assigns unique, readable event art metadata to all 64 scenes", async () => {''',
+    '''test("assigns unique, readable event art metadata to all 68 scenes", async () => {''',
+)
+replace_once(
+    "tests/rendered-html.test.mjs",
+    "assert.equal(artByScene.size, 64);",
+    "assert.equal(artByScene.size, 68);",
+)
 
 append_once(
     "tests/choice-flow.test.mjs",
