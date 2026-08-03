@@ -167,6 +167,7 @@ export const CREW_LOSS_CATALOG = {
   shapeshifterPanic: { kind: "missing", label: "目睹普洛透斯變形後驚逃，跌入霧海失蹤" },
   proteusTrial: { kind: "death", label: "壓制普洛透斯時未能撐過獅爪與海蛇變形" },
   pharosStarvation: { kind: "death", label: "受困法羅斯島，糧秣耗盡後飢餓而死" },
+  pylosRite: { kind: "death", label: "闖入皮洛斯海神祭時，被受驚祭牛撞落火壇重傷而亡" },
 } as const;
 
 export type CrewLossCauseId = keyof typeof CREW_LOSS_CATALOG;
@@ -285,6 +286,12 @@ export const CARGO_CATALOG = {
     kind: "航具",
     description: "貝殼會在退潮前發出低鳴，也記得普洛透斯終於吐露的埃及航路。",
     sigil: "潮",
+  },
+  winnowingOar: {
+    name: "麥芒海槳",
+    kind: "祭器",
+    description: "以麥穗纏住的船槳，等待被無海之地的農人誤認為揚穀鏟。",
+    sigil: "穀",
   },
 } as const satisfies Record<string, CargoProfile>;
 

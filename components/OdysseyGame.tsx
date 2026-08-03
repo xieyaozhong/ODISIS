@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   aboardCrew,
-  applyFleetEffects,
   buildSurvivorEpilogues,
   CARGO_CAPACITY,
   CARGO_CATALOG,
@@ -21,6 +20,7 @@ import {
   createInitialCrewLosses,
   hasCrew,
   hasItem,
+  isCrewId,
   MORTAL_CREW_IDS,
   normalizeFleetState,
   occupiedCargoSlots,
@@ -33,10 +33,16 @@ import {
   type FleetEvent,
   type ItemId,
 } from "./fleet-engine";
+import {
+  applyResolvedChoice,
+  continueFromConsequence,
+  type PendingConsequence,
+  type VoyageStats,
+} from "./choice-flow";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
-type Stats = Record<StatKey, number>;
+type Stats = VoyageStats;
 
 type Outcome = {
   next: string;
@@ -47,7 +53,7 @@ type Outcome = {
 };
 
 type GameState = {
-  version: 3;
+  version: 4;
   started: boolean;
   sceneId: string;
   stats: Stats;
@@ -56,8 +62,7 @@ type GameState = {
   cargo: CargoHold;
   crewLosses: CrewLossLedger;
   history: Array<{ scene: string; choice: string }>;
-  lastResult: string;
-  lastFleetEvents: FleetEvent[];
+  pendingConsequence: PendingConsequence | null;
   choicesMade: number;
 };
 
@@ -83,7 +88,8 @@ type EventArtFile =
   | "endings.png"
   | "crew-rivalry.png"
   | "giant-hunger.png"
-  | "proteus-egypt.png";
+  | "proteus-egypt.png"
+  | "pylos-oar.png";
 
 type SceneArt = {
   file: EventArtFile;
@@ -107,13 +113,14 @@ type Scene = {
   };
 };
 
-const STORAGE_KEY = "odisis-voyage-v3";
+const STORAGE_KEY = "odisis-voyage-v4";
+const V3_STORAGE_KEY = "odisis-voyage-v3";
 const V2_STORAGE_KEY = "odisis-voyage-v2";
 const V1_STORAGE_KEY = "odisis-voyage-v1";
 
 function createInitialState(): GameState {
   return {
-    version: 3,
+    version: 4,
     started: false,
     sceneId: "s01",
     stats: { wit: 3, hearts: 3, wrath: 1 },
@@ -122,8 +129,7 @@ function createInitialState(): GameState {
     cargo: createInitialCargo(),
     crewLosses: createInitialCrewLosses(),
     history: [],
-    lastResult: "",
-    lastFleetEvents: [],
+    pendingConsequence: null,
     choicesMade: 0,
   };
 }
@@ -2207,6 +2213,18 @@ const SCENES: Record<string, Scene> = {
         },
       },
       {
+        label: "請返鄉船先靠皮洛斯，追尋兒子留下的槳痕",
+        detail: "在奪回王座之前，先問一位老王：忒勒馬科斯已成為怎樣的人。",
+        tag: "皮洛斯支線",
+        outcome: {
+          next: "py01",
+          delta: { hearts: 1 },
+          flags: ["pylosRoute", "truthful"],
+          effects: [{ type: "item", itemId: "phaeacianSeal", amount: 1 }],
+          result: "費埃克斯船槳轉向南方。這一次，歸途先指向兒子的航跡，而不是你的王座。",
+        },
+      },
+      {
         label: "把返鄉船舵交給遞來船槳的領航員",
         detail: "讓一位陌生人把你的故事變成共同的航線。",
         tag: "特殊招募",
@@ -2227,6 +2245,265 @@ const SCENES: Record<string, Scene> = {
       },
     ],
   },
+  py01: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "九座火壇沿紅沙燃燒，海神的煙把陌生船影量成一筆未清的舊債。",
+      sigil: "祀",
+      focal: "12% 54%",
+    },
+    index: 17,
+    chapter: "皮洛斯岔歌 I｜祭火",
+    location: "皮洛斯紅沙岸",
+    title: "九座火壇",
+    body: (state) => [
+      "涅斯托耳正帶全城向波塞頓獻祭。祭酒落進火中時，沒有人知道站在岸邊的是奧德修斯。",
+      aboardCrew(state).length > 0
+        ? "你的船員帶著死者的空位下船；每一雙腳都可能被海神算進祭品。"
+        : "你獨自踩過紅沙，身後只有一排很快就會被潮水抹去的腳印。",
+    ],
+    choices: [
+      {
+        label: "把未歸者的姓名放在祭火之前",
+        detail: "先讓火記住普通人的名字，再請老王聽你的。",
+        outcome: {
+          next: "py02",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["pylosNamedDead"],
+          result: "祭司逐一重念那些名字。浪聲第一次沒有蓋過船員的回答。",
+        },
+      },
+      {
+        label: "出示費埃克斯王印，依客禮求見涅斯托耳",
+        detail: "讓另一座港口的承諾替你跨過祭壇。",
+        outcome: {
+          next: "py02",
+          delta: { wit: 1 },
+          flags: ["guestAtPylos"],
+          result: "王印在火光中發亮。涅斯托耳命人留出座位，卻仍不問你的頭銜。",
+        },
+      },
+      {
+        label: "趁祭儀未完，強行把船拖上灘",
+        detail: "讓皮洛斯先看見你的力量，再聽你的理由。",
+        outcome: {
+          next: "py02",
+          delta: { hearts: -1, wrath: 2 },
+          effects: [{ type: "casualties", count: 1, causeId: "pylosRite" }],
+          result: "受驚的祭牛衝破人牆。一名水手被撞落石壇，祭火與歡迎同時熄滅。",
+        },
+      },
+    ],
+  },
+  py02: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "老王沒有替英雄開口；火圈中的空位，留給那些一直被史詩省略的人。",
+      sigil: "證",
+      focal: "30% 56%",
+    },
+    index: 17,
+    chapter: "皮洛斯岔歌 II｜證詞",
+    location: "涅斯托耳的火圈",
+    title: "老人不替你唱歌",
+    body: (state) => [
+      "涅斯托耳見過太多王把戰爭說成自己的作品。他不問木馬，只問：誰替你划到了這裡？",
+      aboardCrew(state).length > 0
+        ? "船員彼此看了一眼。第一次，王的故事要等水手決定從哪裡開始。"
+        : "沒有船員能作證，你只能把每個已死之人的聲音放回自己的嘴裡。",
+    ],
+    choices: [
+      {
+        label: "讓船員輪流說完，不替任何人修辭",
+        detail: "接受同一趟航程可以有彼此衝突的版本。",
+        outcome: {
+          next: "py03",
+          delta: { hearts: 1 },
+          flags: ["sharedTestimony"],
+          result: "有人控訴你，也有人替你辯護。涅斯托耳聽完後，只替每個說話者添了一杯酒。",
+        },
+      },
+      {
+        label: "逐句修正細節，維持唯一的航海紀錄",
+        detail: "真相若不整齊，王權就替它排好次序。",
+        outcome: {
+          next: "py03",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["editedTestimony"],
+          result: "紀錄變得無懈可擊，火圈卻漸漸安靜。船員學會把異議留到你聽不見的地方。",
+        },
+      },
+      {
+        label: "請教返鄉的王最容易漏聽什麼",
+        detail: "把自己的辯詞收起來，先聽一位倖存老人。",
+        outcome: {
+          next: "py03",
+          delta: { wit: 1, wrath: -1 },
+          flags: ["nestorLesson"],
+          result: "涅斯托耳說：王最先漏聽的，總是門後那個已經看見結局的人。你想起卡珊德拉。",
+        },
+      },
+    ],
+  },
+  py03: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "一個年輕人的繩結留在船舷，像父子之間尚未說出口、卻已拉緊的問題。",
+      sigil: "結",
+      focal: "50% 55%",
+    },
+    index: 17,
+    chapter: "皮洛斯岔歌 III｜兒子",
+    location: "皮洛斯船塢",
+    title: "忒勒馬科斯留下的結",
+    body: [
+      "涅斯托耳帶你到船塢。忒勒馬科斯曾在這裡繫船、問父親的下落，再把恐懼藏進一個太緊的繩結。",
+      "你摸到那個結，才明白兒子早已踏上自己的奧德賽。",
+    ],
+    choices: [
+      {
+        label: "只問他已成為怎樣的人",
+        detail: "不問他替你集結多少刀劍，也不問他是否仍崇拜英雄。",
+        outcome: {
+          next: "py04",
+          delta: { hearts: 1 },
+          flags: ["fatherAsksSon"],
+          result: "涅斯托耳說，他仍會害怕，但已懂得帶著害怕出航。這個答案比預言更像禮物。",
+        },
+      },
+      {
+        label: "先問他招集了多少能戰的盟友",
+        detail: "把尚未相認的兒子納入奪宮計畫。",
+        outcome: {
+          next: "py04",
+          delta: { wit: 1, wrath: 1 },
+          flags: ["sonAsWeapon"],
+          result: "名字與兵力被寫上蠟板。那個繩結在你手中，忽然像一道勒痕。",
+        },
+      },
+      {
+        label: "讓每位船員替兒子留一句話",
+        detail: "若你回不去，至少讓他知道父親不是獨自活到今天。",
+        outcome: {
+          next: "py04",
+          delta: { hearts: 1 },
+          flags: ["crewLetter"],
+          result: "有人寫忠告，有人寫控訴，也有人只畫一支槳。信被縫進帆布，等待比你先抵達。",
+        },
+      },
+    ],
+  },
+  py04: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "海槳越過浪線走向麥田；當農人把它認成揚穀鏟，預言終於找到岸。",
+      sigil: "穀",
+      focal: "74% 50%",
+    },
+    index: 17,
+    chapter: "皮洛斯岔歌 IV｜贖罪",
+    location: "海風止步的田界",
+    title: "槳與揚穀鏟",
+    body: [
+      "涅斯托耳轉述忒瑞西阿斯最後的命令：帶一支船槳走到沒有人認得海的地方，直到農人把它當成揚穀鏟。",
+      "你們在麥田邊停下。遠離浪聲之後，與波塞頓和解不再像投降，反而像學會在陸地活著。",
+    ],
+    choices: [
+      {
+        label: "親自扛槳入陸，在田界完成獻祭",
+        detail: "把海上的債背到沒有海的地方，然後放下。",
+        outcome: {
+          next: "py05",
+          delta: { hearts: 1, wrath: -2 },
+          flags: ["poseidonAppeased"],
+          result: "農人問你為何扛著揚穀鏟。你把槳插進土裡，遠處的浪第一次沒有追來。",
+        },
+      },
+      {
+        label: "命船員代你走完最後一段田路",
+        detail: "債是王欠下的，重量卻仍落在水手肩上。",
+        outcome: {
+          next: "py05",
+          delta: { hearts: -1, wrath: -1 },
+          flags: ["borrowedAtonement"],
+          result: "祭儀完成了，海風卻只繞過你。船員回來時沒有抱怨，也沒有再看你的眼睛。",
+        },
+      },
+      {
+        label: "保留這支海槳，等回伊薩卡再完成預言",
+        detail: "把贖罪帶回故土，讓它成為你返鄉後的第一件事。",
+        outcome: {
+          next: "py05",
+          delta: { wit: 1 },
+          flags: ["oarPromise"],
+          effects: [{ type: "item", itemId: "winnowingOar", amount: 1 }],
+          result: "你以麥穗纏住槳柄，把它放進貨艙。它不再是武器，而是一個尚未履行的承諾。",
+        },
+      },
+      {
+        label: "讓波呂斐摩斯把槳插進田界，替父子停止追獵",
+        detail: "由海神之子親手結束那聲跨越整片海的詛咒。",
+        tag: "船員事件",
+        triggeredBy: "polyphemus",
+        visible: (state) => hasCrew(state, "polyphemus"),
+        outcome: {
+          next: "py05",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["poseidonAppeased", "cyclopsAtonement"],
+          result: "獨眼巨人把槳按進泥土，說他不再替父親索取你的命。麥浪越過他巨大的影子，沒有任何人被吃掉。",
+        },
+      },
+    ],
+  },
+  py05: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "返鄉船重新向北，老王留在祭火旁；前方等著你的，是一個不再只屬於父親的兒子。",
+      sigil: "父",
+      focal: "91% 48%",
+    },
+    index: 17,
+    chapter: "皮洛斯岔歌 V｜歸途",
+    location: "離開皮洛斯的晨潮",
+    title: "不屬於你的兒子",
+    body: [
+      "涅斯托耳不替你決定如何相認。他只提醒：兒子不是等待父親填滿的空位，倖存者也不是王的附註。",
+      "晨潮抬起船身。伊薩卡已在北方，而你終於知道回家不是把二十年前的一切放回原位。",
+    ],
+    choices: [
+      {
+        label: "先派皮洛斯信使，把船員的信交給忒勒馬科斯",
+        detail: "讓兒子在見到王以前，先見到這趟航程裡的人。",
+        outcome: {
+          next: "s18",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["fatherBeforeKing"],
+          result: "快馬沿岸北去。你還沒踏上伊薩卡，兒子已先讀到一群倖存者如何把你帶回來。",
+        },
+      },
+      {
+        label: "悄悄返島，先試探兒子與宮廷",
+        detail: "把相認留到所有人的選擇都顯出真心之後。",
+        outcome: {
+          next: "s18",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["silentPylosReturn"],
+          result: "船在無月時靠岸。你帶回一套完整計畫，也把兒子留在計畫之外。",
+        },
+      },
+      {
+        label: "請涅斯托耳保存全體船員的證詞",
+        detail: "即使伊薩卡只記住一位王，皮洛斯仍會保存所有人的航海史。",
+        outcome: {
+          next: "s18",
+          delta: { hearts: 1 },
+          flags: ["publicOdyssey"],
+          effects: [{ type: "item", itemId: "namesMast", amount: 1 }],
+          result: "老王把每個版本封進陶罐。你的史詩從此不再只有一位作者。",
+        },
+      },
+    ],
+  },
   s18: {
     art: {
       file: "homecoming.png",
@@ -2243,6 +2520,19 @@ const SCENES: Record<string, Scene> = {
       "二十年後，回家也需要偽裝。",
     ],
     choices: [
+      {
+        label: "先把麥穗纏繞的海槳帶入山村",
+        detail: "在奪回宮殿以前，完成你向波塞頓與無海之地許下的承諾。",
+        tag: "皮洛斯信物",
+        visible: (state) => hasItem(state, "winnowingOar"),
+        outcome: {
+          next: "s19",
+          delta: { hearts: 1, wrath: -2 },
+          flags: ["poseidonAppeased"],
+          effects: [{ type: "item", itemId: "winnowingOar", amount: -1 }],
+          result: "牧人把槳稱作揚穀鏟。你在伊薩卡的土裡完成獻祭，才披上乞丐的外衣走向宮殿。",
+        },
+      },
       {
         label: "維持偽裝，先偵察宮殿",
         detail: "忍住第一支箭，找出所有弓的位置。",
@@ -2510,6 +2800,7 @@ const SCENES: Record<string, Scene> = {
         outcome: (state) => {
           if (
             (state.flags.fleetHome ||
+              state.flags.poseidonAppeased ||
               (state.flags.agamemnonLesson &&
                 (state.flags.palaceEvacuated || hasCrew(state, "cassandra")))) &&
             aboardCrew(state).length >= 3 &&
@@ -2689,6 +2980,11 @@ function normalizeGameState(value: unknown): GameState {
         .slice(-30)
     : [];
 
+  const sceneId =
+    typeof value.sceneId === "string" && SCENES[value.sceneId]
+      ? value.sceneId
+      : initial.sceneId;
+
   const eventTypes = new Set([
     "crew-joined",
     "crew-lost",
@@ -2696,25 +2992,58 @@ function normalizeGameState(value: unknown): GameState {
     "item-out",
     "cargo-full",
   ]);
-  const lastFleetEvents = Array.isArray(value.lastFleetEvents)
-    ? value.lastFleetEvents
-        .filter(
-          (event): event is FleetEvent =>
-            isRecord(event) &&
-            typeof event.type === "string" &&
-            eventTypes.has(event.type) &&
-            typeof event.text === "string",
-        )
-        .slice(-8)
+  const pendingSource = isRecord(value.pendingConsequence)
+    ? value.pendingConsequence
+    : null;
+  const pendingStats = pendingSource && isRecord(pendingSource.statChanges)
+    ? pendingSource.statChanges
+    : null;
+  const pendingFleetEvents = pendingSource && Array.isArray(pendingSource.fleetEvents)
+    ? pendingSource.fleetEvents.filter(
+        (event): event is FleetEvent =>
+          isRecord(event) &&
+          typeof event.type === "string" &&
+          eventTypes.has(event.type) &&
+          typeof event.text === "string",
+      )
     : [];
+  const pendingConsequence: PendingConsequence | null =
+    pendingSource &&
+    pendingStats &&
+    typeof pendingSource.fromSceneId === "string" &&
+    pendingSource.fromSceneId === sceneId &&
+    Boolean(SCENES[pendingSource.fromSceneId]) &&
+    typeof pendingSource.nextSceneId === "string" &&
+    Boolean(SCENES[pendingSource.nextSceneId]) &&
+    typeof pendingSource.choiceLabel === "string" &&
+    typeof pendingSource.result === "string" &&
+    typeof pendingStats.wit === "number" &&
+    Number.isFinite(pendingStats.wit) &&
+    typeof pendingStats.hearts === "number" &&
+    Number.isFinite(pendingStats.hearts) &&
+    typeof pendingStats.wrath === "number" &&
+    Number.isFinite(pendingStats.wrath)
+      ? {
+          fromSceneId: pendingSource.fromSceneId,
+          nextSceneId: pendingSource.nextSceneId,
+          choiceLabel: pendingSource.choiceLabel,
+          result: pendingSource.result,
+          fleetEvents: pendingFleetEvents,
+          statChanges: {
+            wit: Math.max(-6, Math.min(6, pendingStats.wit)),
+            hearts: Math.max(-6, Math.min(6, pendingStats.hearts)),
+            wrath: Math.max(-6, Math.min(6, pendingStats.wrath)),
+          },
+          ...(isCrewId(pendingSource.triggeredBy)
+            ? { triggeredBy: pendingSource.triggeredBy }
+            : {}),
+        }
+      : null;
 
   return {
-    version: 3,
+    version: 4,
     started: value.started === true,
-    sceneId:
-      typeof value.sceneId === "string" && SCENES[value.sceneId]
-        ? value.sceneId
-        : initial.sceneId,
+    sceneId,
     stats: clampStats({
       wit: typeof statsSource.wit === "number" ? statsSource.wit : initial.stats.wit,
       hearts:
@@ -2731,8 +3060,7 @@ function normalizeGameState(value: unknown): GameState {
     cargo,
     crewLosses: fleet.crewLosses,
     history,
-    lastResult: typeof value.lastResult === "string" ? value.lastResult : "",
-    lastFleetEvents,
+    pendingConsequence,
     choicesMade:
       typeof value.choicesMade === "number"
         ? Math.max(0, Math.floor(value.choicesMade))
@@ -2764,7 +3092,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
       let restored: GameState | null = null;
-      for (const key of [STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY]) {
+      for (const key of [STORAGE_KEY, V3_STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY]) {
         const saved = window.localStorage.getItem(key);
         if (!saved) continue;
         try {
@@ -2779,6 +3107,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         setState(restored);
         try {
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+          window.localStorage.removeItem(V3_STORAGE_KEY);
           window.localStorage.removeItem(V2_STORAGE_KEY);
           window.localStorage.removeItem(V1_STORAGE_KEY);
         } catch {
@@ -2793,12 +3122,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // The voyage remains playable when storage is unavailable or full.
+    }
   }, [hydrated, state]);
 
   useEffect(() => {
     if (state.started) headingRef.current?.focus();
-  }, [state.sceneId, state.started]);
+  }, [state.pendingConsequence, state.sceneId, state.started]);
 
   const scene = SCENES[state.sceneId];
   const body =
@@ -2818,8 +3151,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const survivorEpilogues = endingId
     ? buildSurvivorEpilogues(state, endingId)
     : [];
-  const sceneTrigger = scene.triggeredBy
-    ? CREW_CATALOG[scene.triggeredBy]
+  const activeTriggerId = state.pendingConsequence?.triggeredBy ?? scene.triggeredBy;
+  const sceneTrigger = activeTriggerId
+    ? CREW_CATALOG[activeTriggerId]
     : null;
   const sceneAccentStyle = sceneTrigger
     ? ({ "--crew-accent": sceneTrigger.accent } as CSSProperties)
@@ -2833,6 +3167,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   function restartVoyage() {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(V3_STORAGE_KEY);
     window.localStorage.removeItem(V2_STORAGE_KEY);
     window.localStorage.removeItem(V1_STORAGE_KEY);
     setShareStatus("分享結局");
@@ -2845,42 +3180,31 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setManifestOpen(false);
     setState((current) => {
       if (current.sceneId !== expectedSceneId) return current;
+      if (current.pendingConsequence) return current;
       if (choice.requires && !choice.requires(current)) return current;
       if (choice.visible && !choice.visible(current)) return current;
 
       const currentScene = SCENES[current.sceneId];
       const outcome = resolveOutcome(choice, current);
-      const delta = outcome.delta ?? {};
-      const nextStats = clampStats({
-        wit: current.stats.wit + (delta.wit ?? 0),
-        hearts: current.stats.hearts + (delta.hearts ?? 0),
-        wrath: current.stats.wrath + (delta.wrath ?? 0),
-      });
-      const nextFlags = { ...current.flags };
-      outcome.flags?.forEach((flag) => {
-        nextFlags[flag] = true;
-      });
-      const fleet = applyFleetEffects(current, outcome.effects, {
-        scene: currentScene.title,
-      });
-
-      return {
-        ...current,
-        sceneId: outcome.next,
-        stats: nextStats,
-        flags: nextFlags,
-        crew: fleet.crew,
-        cargo: fleet.cargo,
-        crewLosses: fleet.crewLosses,
-        history: [
-          ...current.history,
-          { scene: currentScene.title, choice: choice.label },
-        ],
-        lastResult: outcome.result,
-        lastFleetEvents: fleet.events.slice(-8),
-        choicesMade: current.choicesMade + 1,
-      };
+      return applyResolvedChoice(
+        current,
+        {
+          nextSceneId: outcome.next,
+          choiceLabel: choice.label,
+          result: outcome.result,
+          delta: outcome.delta,
+          flags: outcome.flags,
+          effects: outcome.effects,
+          triggeredBy: choice.triggeredBy ?? currentScene.triggeredBy,
+        },
+        currentScene.title,
+      );
     });
+  }
+
+  function continueVoyage() {
+    setManifestOpen(false);
+    setState((current) => continueFromConsequence(current));
   }
 
   async function shareEnding() {
@@ -3135,29 +3459,14 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           <article
             className={[
               "story-card",
-              scene.ending ? "story-card--ending" : "",
+              scene.ending && !state.pendingConsequence ? "story-card--ending" : "",
+              state.pendingConsequence ? "story-card--reveal" : "",
               sceneTrigger ? "story-card--crew-triggered" : "",
             ]
               .filter(Boolean)
               .join(" ")}
             style={sceneAccentStyle}
           >
-            {state.lastResult && (
-              <div className="consequence" aria-live="polite">
-                <span>你的選擇留下了漣漪</span>
-                <p>{state.lastResult}</p>
-                {state.lastFleetEvents.length > 0 && (
-                  <div className="fleet-events" aria-label="船隊變化">
-                    {state.lastFleetEvents.map((event, index) => (
-                      <em data-event={event.type} key={event.type + event.text + index}>
-                        {event.text}
-                      </em>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
             {sceneTrigger && (
               <div className="crew-trigger-banner" aria-label={sceneTrigger.name + "相關人物事件"}>
                 <span className="crew-trigger-banner__sigil" aria-hidden="true">
@@ -3187,17 +3496,64 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </figcaption>
             </figure>
 
-            <div className="story-card__heading">
-              <p className="eyebrow">{scene.location}</p>
-              {scene.ending && <span className="ending-number">{scene.ending.number}</span>}
-              <h1 ref={headingRef} tabIndex={-1}>{scene.title}</h1>
-            </div>
+            {state.pendingConsequence ? (
+              <section className="consequence-reveal" aria-live="polite" aria-labelledby="consequence-title">
+                <p className="consequence-reveal__kicker">CHOICE REVEALED · 即時後果</p>
+                <p className="consequence-reveal__choice">你選擇了：{state.pendingConsequence.choiceLabel}</p>
+                <h1 id="consequence-title" ref={headingRef} tabIndex={-1}>漣漪已經抵達船身</h1>
 
-            <div className="story-card__body">
-              {body.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            </div>
+                <div className="consequence-reveal__result">
+                  <span>此刻發生</span>
+                  <p>{state.pendingConsequence.result}</p>
+                </div>
 
-            {scene.ending ? (
+                {Object.entries(state.pendingConsequence.statChanges).some(([, change]) => change !== 0) && (
+                  <div className="consequence-reveal__stats" aria-label="能力變化">
+                    {(Object.keys(STAT_META) as StatKey[]).map((stat) => {
+                      const change = state.pendingConsequence?.statChanges[stat] ?? 0;
+                      if (change === 0) return null;
+                      return (
+                        <span data-direction={change > 0 ? "up" : "down"} key={stat}>
+                          <small>{STAT_META[stat].label}</small>
+                          <strong>{change > 0 ? "+" : ""}{change}</strong>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {state.pendingConsequence.fleetEvents.length > 0 && (
+                  <div className="fleet-events fleet-events--reveal" aria-label="船隊即時變化">
+                    {state.pendingConsequence.fleetEvents.map((event, index) => (
+                      <em data-event={event.type} key={event.type + event.text + index}>
+                        {event.text}
+                      </em>
+                    ))}
+                  </div>
+                )}
+
+                <div className="consequence-reveal__next">
+                  <span>下一幕</span>
+                  <strong>{SCENES[state.pendingConsequence.nextSceneId].title}</strong>
+                </div>
+                <button className="primary-cta consequence-reveal__continue" type="button" onClick={continueVoyage}>
+                  {SCENES[state.pendingConsequence.nextSceneId].ending ? "查看你的結局" : "承擔後果，繼續"}
+                  <span aria-hidden="true">→</span>
+                </button>
+              </section>
+            ) : (
+              <>
+                <div className="story-card__heading">
+                  <p className="eyebrow">{scene.location}</p>
+                  {scene.ending && <span className="ending-number">{scene.ending.number}</span>}
+                  <h1 ref={headingRef} tabIndex={-1}>{scene.title}</h1>
+                </div>
+
+                <div className="story-card__body">
+                  {body.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+                </div>
+
+                {scene.ending ? (
               <div className="ending-actions">
                 <p className="ending-epithet">{scene.ending.epithet}</p>
                 <section className="memorial-stele" aria-labelledby="memorial-title">
@@ -3273,8 +3629,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="choices" role="group" aria-labelledby="choices-prompt">
+                ) : (
+                  <div className="choices" role="group" aria-labelledby="choices-prompt">
                 <p className="choices__prompt" id="choices-prompt">你要怎麼做？</p>
                 {visibleChoices.map((choice, index) => {
                   const locked = Boolean(choice.requires && !choice.requires(state));
@@ -3308,7 +3664,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     </button>
                   );
                 })}
-              </div>
+                  </div>
+                )}
+              </>
             )}
           </article>
 

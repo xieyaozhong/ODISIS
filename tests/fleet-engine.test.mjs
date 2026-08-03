@@ -133,7 +133,7 @@ test("recruits Eidothea and gives her an individualized fate in every ending", (
   assert.equal(new Set(texts).size, 5);
 });
 
-test("records concrete hazard causes and exposes Proteus-route cargo", () => {
+test("records concrete hazard causes and exposes branch cargo", () => {
   const hazardIds = [
     "deckRivalry",
     "giantHunger",
@@ -142,6 +142,7 @@ test("records concrete hazard causes and exposes Proteus-route cargo", () => {
     "shapeshifterPanic",
     "proteusTrial",
     "pharosStarvation",
+    "pylosRite",
   ];
 
   for (const causeId of hazardIds) {
@@ -151,8 +152,10 @@ test("records concrete hazard causes and exposes Proteus-route cargo", () => {
   assert.match(CREW_LOSS_CATALOG.deckRivalry.label, /爭風吃醋.*甲板決鬥/);
   assert.match(CREW_LOSS_CATALOG.giantHunger.label, /波呂斐摩斯吞食/);
   assert.match(CREW_LOSS_CATALOG.pharosStarvation.label, /法羅斯島.*飢餓/);
+  assert.match(CREW_LOSS_CATALOG.pylosRite.label, /皮洛斯海神祭.*祭牛/);
   assert.equal(CARGO_CATALOG.sealSkin.kind, "偽裝");
   assert.equal(CARGO_CATALOG.tideShell.kind, "航具");
+  assert.equal(CARGO_CATALOG.winnowingOar.kind, "祭器");
 
   const loss = applyFleetEffects(
     createFleet(),
