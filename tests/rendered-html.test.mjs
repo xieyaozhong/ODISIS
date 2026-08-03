@@ -19,13 +19,14 @@ const EVENT_ART_FILES = [
 ];
 
 test("exports a complete Odyssey game shell", async () => {
-  const [html, component, layout, packageJson, styles, fleetEngine] = await Promise.all([
+  const [html, component, layout, packageJson, styles, fleetEngine, socialCard] = await Promise.all([
     readFile(new URL("dist/client/index.html", root), "utf8"),
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
     readFile(new URL("app/layout.tsx", root), "utf8"),
     readFile(new URL("package.json", root), "utf8"),
     readFile(new URL("app/globals.css", root), "utf8"),
     readFile(new URL("components/fleet-engine.ts", root), "utf8"),
+    stat(new URL("public/og-v6.png", root)),
   ]);
 
   assert.match(html, /<html lang="zh-Hant"/i);
@@ -42,6 +43,7 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /船員區/);
   assert.match(component, /貨艙區/);
   assert.match(component, /特殊招募/);
+  assert.match(component, /odisis-voyage-v6/);
   assert.match(component, /odisis-voyage-v5/);
   assert.match(component, /odisis-voyage-v4/);
   assert.match(component, /odisis-voyage-v3/);
@@ -54,6 +56,10 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(fleetEngine, /circe/);
   assert.match(fleetEngine, /cassandra/);
   assert.match(fleetEngine, /eidothea/);
+  assert.match(fleetEngine, /mentes/);
+  assert.match(fleetEngine, /neoptolemus/);
+  assert.match(fleetEngine, /nausicaa/);
+  assert.match(fleetEngine, /telemachus/);
   assert.match(fleetEngine, /giantHunger/);
   assert.match(fleetEngine, /CREW_LOSS_CATALOG/);
   assert.match(fleetEngine, /buildSurvivorEpilogues/);
@@ -65,6 +71,10 @@ test("exports a complete Odyssey game shell", async () => {
   assert.doesNotMatch(styles, /choice__deltas/);
   assert.doesNotMatch(component, /Christopher Nolan|Matt Damon|Universal|IMAX/);
   assert.doesNotMatch(layout, /codex-preview|Starter Project/);
+  assert.match(layout, /og-v6\.png/);
+  assert.match(layout, /width: 1536/);
+  assert.match(layout, /height: 1024/);
+  assert.ok(socialCard.size > 100_000);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
 });
 
@@ -97,7 +107,7 @@ test("keeps every branch connected to a real scene", async () => {
     ...component.matchAll(/next: "([a-z]+\d+)"/g),
   ].map((match) => match[1]);
 
-  assert.equal(sceneKeys.size, 48);
+  assert.equal(sceneKeys.size, 64);
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("s")).sort(),
     Array.from({ length: 23 }, (_, index) =>
@@ -124,6 +134,20 @@ test("keeps every branch connected to a real scene", async () => {
     [...sceneKeys].filter((key) => key.startsWith("py")).sort(),
     ["py01", "py02", "py03", "py04", "py05"],
   );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("ce")).sort(),
+    Array.from({ length: 12 }, (_, index) =>
+      "ce" + (index + 1).toString().padStart(2, "0"),
+    ),
+  );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("op")).sort(),
+    ["op01", "op02", "op03"],
+  );
+  assert.deepEqual(
+    [...sceneKeys].filter((key) => key.startsWith("ro")).sort(),
+    ["ro01"],
+  );
   assert.deepEqual(nextTargets.filter((target) => !sceneKeys.has(target)), []);
 
   for (const target of ["ag01", "ag02", "ag03", "ag04", "ag05", "s03"]) {
@@ -135,7 +159,30 @@ test("keeps every branch connected to a real scene", async () => {
   for (const target of ["py01", "py02", "py03", "py04", "py05", "s18"]) {
     assert.match(component, new RegExp(`next: "${target}"`));
   }
+  for (const target of [
+    "ce01",
+    "ce02",
+    "ce03",
+    "ce04",
+    "ce05",
+    "ce06",
+    "ce07",
+    "ce08",
+    "ce09",
+    "ce10",
+    "ce11",
+    "ce12",
+    "op01",
+    "op02",
+    "op03",
+    "ro01",
+  ]) {
+    assert.match(component, new RegExp(`event: "${target}"`));
+  }
   assert.match(component, /return hasCrew\(state, "cassandra"\) \? "ci01" : "s03"/);
+  assert.match(component, /const STORY_DETOURS: readonly StoryDetour\[\] = \[/);
+  assert.match(component, /function routeThroughCrewEvent\(/);
+  assert.match(component, /routeThroughCrewEvent\(\s*current,/s);
 
   const sceneMatches = [...component.matchAll(/^  ([a-z]+\d+): \{/gm)];
   const sceneBlocks = new Map();
@@ -172,7 +219,7 @@ test("requires a concrete cause for every crew loss effect", async () => {
   );
 });
 
-test("assigns unique, readable event art metadata to all 48 scenes", async () => {
+test("assigns unique, readable event art metadata to all 64 scenes", async () => {
   const component = await readFile(
     new URL("components/OdysseyGame.tsx", root),
     "utf8",
@@ -199,7 +246,7 @@ test("assigns unique, readable event art metadata to all 48 scenes", async () =>
     });
   });
 
-  assert.equal(artByScene.size, 48);
+  assert.equal(artByScene.size, 64);
   const art = [...artByScene.values()];
   assert.deepEqual(
     [...new Set(art.map((entry) => entry.file))].sort(),
@@ -250,17 +297,24 @@ test("marks crew-triggered incidents and renders the ending memorial", async () 
   assert.match(styles, /\.memorial-stele/);
 });
 
-test("migrates v4 saves and persists crew-transfer event types in v5", async () => {
-  const [component, fleetEngine] = await Promise.all([
+test("migrates v5 saves and persists crew-transfer and backlash data in v6", async () => {
+  const [component, fleetEngine, choiceFlow] = await Promise.all([
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
     readFile(new URL("components/fleet-engine.ts", root), "utf8"),
+    readFile(new URL("components/choice-flow.ts", root), "utf8"),
   ]);
 
-  assert.match(component, /version: 5/);
-  assert.match(component, /const STORAGE_KEY = "odisis-voyage-v5"/);
+  assert.match(component, /version: 6/);
+  assert.match(component, /const STORAGE_KEY = "odisis-voyage-v6"/);
+  assert.match(component, /const V5_STORAGE_KEY = "odisis-voyage-v5"/);
   assert.match(component, /const V4_STORAGE_KEY = "odisis-voyage-v4"/);
-  assert.match(component, /\[\s*STORAGE_KEY,\s*V4_STORAGE_KEY,/s);
+  assert.match(component, /\[\s*STORAGE_KEY,\s*V5_STORAGE_KEY,\s*V4_STORAGE_KEY,/s);
+  assert.match(component, /removeItem\(V5_STORAGE_KEY\)/);
   assert.match(component, /removeItem\(V4_STORAGE_KEY\)/);
+  assert.match(component, /sourceVersion >= 6/);
+  assert.match(component, /Math\.round\(\(stored \/ 6\) \* 10\)/);
+  assert.match(component, /VOYAGE_STAT_MIN \+ 1/);
+  assert.match(component, /VOYAGE_STAT_MAX - 1/);
   assert.match(component, /pendingRecruitment: PendingRecruitment \| null/);
   assert.match(component, /pendingRecruitSource/);
   assert.match(component, /pendingRecruitPhase === "selection"/);
@@ -282,6 +336,10 @@ test("migrates v4 saves and persists crew-transfer event types in v5", async () 
   assert.match(fleetEngine, /status === "departed"/);
   assert.match(fleetEngine, /dismissedForBerth/);
   assert.match(fleetEngine, /bondDeparture/);
+  assert.match(choiceFlow, /statBacklashes: StatBacklashEvent\[\]/);
+  assert.match(component, /const pendingStatBacklashes =/);
+  assert.match(component, /\.filter\(isStatBacklashEvent\)/);
+  assert.match(component, /statBacklashes: pendingStatBacklashes/);
 });
 
 test("renders three accessible fifty-fifty crew conflict choices", async () => {
@@ -310,10 +368,14 @@ test("renders three accessible fifty-fifty crew conflict choices", async () => {
   );
   assert.match(component, /--left-accent/);
   assert.match(component, /--right-accent/);
-  assert.match(component, /const activeConflicts = eligibleChoices\.filter/);
+  assert.match(component, /const activeDecisionCards = eligibleChoices\.filter/);
   assert.match(
     component,
-    /const visibleChoices = activeConflicts\.length > 0\s*\? activeConflicts\s*:\s*eligibleChoices/,
+    /choice\.kind === "conflict" \|\| choice\.kind === "dispatch"/,
+  );
+  assert.match(
+    component,
+    /const visibleChoices = activeDecisionCards\.length > 0\s*\? activeDecisionCards\s*:\s*eligibleChoices/,
   );
   assert.match(component, /const RELATIONSHIP_AFTERMATH/);
   assert.match(
@@ -365,6 +427,187 @@ test("renders three accessible fifty-fifty crew conflict choices", async () => {
   assert.match(fallenCrewBlock[0], /state\.crew\[crewId\] === "dead"/);
   assert.doesNotMatch(fallenCrewBlock[0], /departed/);
   assert.match(component, /fallenCrew\.map\(\(crewId\) =>/);
+});
+
+test("renders three crew dispatch operations with character-specific outcomes", async () => {
+  const component = await readFile(
+    new URL("components/OdysseyGame.tsx", root),
+    "utf8",
+  );
+
+  const dispatchIds = [
+    ...component.matchAll(/kind: "dispatch",\s*id: "([^"]+)"/g),
+  ].map((match) => match[1]);
+  assert.deepEqual(dispatchIds, [
+    "dispatch-forbidden-harmony",
+    "dispatch-two-prophecies",
+    "dispatch-laestrygonian-breakout",
+  ]);
+
+  assert.match(component, /type DispatchChoice = \{/);
+  assert.match(
+    component,
+    /type Choice = StandardChoice \| ConflictChoice \| DispatchChoice/,
+  );
+  assert.match(component, /<fieldset className="dispatch-choice"/);
+  assert.match(component, /CREW DISPATCH · 船員派遣/);
+  assert.match(component, /className="dispatch-choice__grid"/);
+  assert.match(component, /className="dispatch-choice__option"/);
+  assert.match(
+    component,
+    /const dispatchOptions = choice\.options\.filter\(\s*\(option\) => !option\.visible \|\| option\.visible\(state\)/s,
+  );
+  assert.match(component, /onClick=\{\(\) => choose\(option\)\}/);
+
+  for (const sceneId of ["op01", "op02", "op03"]) {
+    assert.match(component, new RegExp(`^  ${sceneId}: \\{`, "m"));
+  }
+  for (const crewId of [
+    "circe",
+    "ligeia",
+    "eurylocus",
+    "cassandra",
+    "eidothea",
+    "mentes",
+    "polyphemus",
+    "neoptolemus",
+  ]) {
+    assert.match(component, new RegExp(`triggeredBy: "${crewId}"`));
+  }
+  assert.match(component, /讓獨眼巨人迎戰食人巨魔之王/);
+  assert.match(component, /state\.flags\.giantGuard \|\| state\.flags\.giantFed/);
+  assert.match(component, /state\.flags\.spearUnderLaw/);
+  assert.match(component, /cyclopsVsOgreVictory/);
+  assert.match(component, /spearBoulderVictory/);
+
+  const agamemnonDeparture = component.match(
+    /^  ag05: \{([\s\S]+?)(?=^  ci01: \{)/m,
+  );
+  assert.ok(agamemnonDeparture);
+  assert.ok(
+    [...agamemnonDeparture[1].matchAll(/itemId: "lotusSalt"/g)].length >= 5,
+    "every Agamemnon departure, including the Mentes recruit, must carry bitter salt",
+  );
+  assert.match(agamemnonDeparture[1], /crewId: "mentes"/);
+  assert.match(agamemnonDeparture[1], /mentesFromLionFleet/);
+  assert.match(component, /state\.stats\.wrath <= 4 &&\s*hasItem\(state, "blackWine"\)/);
+});
+
+test("tracks five optional crew romances and renders surviving couples at endings", async () => {
+  const component = await readFile(
+    new URL("components/OdysseyGame.tsx", root),
+    "utf8",
+  );
+  const romanceBlock = component.match(
+    /const ROMANCE_PAIRS = \[([\s\S]+?)\] as const satisfies readonly RomancePair\[\];/,
+  );
+  assert.ok(romanceBlock);
+
+  const romanceIds = [
+    ...romanceBlock[1].matchAll(/\n\s+id: "([^"]+)"/g),
+  ].map((match) => match[1]);
+  assert.deepEqual(romanceIds, [
+    "dissent-ink",
+    "healer-prophet",
+    "forbidden-harmony",
+    "two-helms",
+    "young-shores",
+  ]);
+  for (const flag of [
+    "romanceDissentInk",
+    "romanceHealerProphet",
+    "romanceForbiddenHarmony",
+    "romanceTwoHelms",
+    "romanceYoungShores",
+  ]) {
+    assert.match(romanceBlock[1], new RegExp(`flag: "${flag}"`));
+  }
+
+  assert.match(component, /function romancePairForState\(state: GameState\)/);
+  assert.match(component, /pair\.crew\.every\(\(crewId\) => hasCrew\(state, crewId\)\)/);
+  assert.match(
+    component,
+    /pair\.sparkFlags\.some\(\(flag\) => state\.flags\[flag\]\)/,
+  );
+  assert.doesNotMatch(component, /eligible\[0\]/);
+  assert.match(component, /function buildRomanceEpilogues\(/);
+  assert.match(component, /^  ro01: \{/m);
+  assert.match(component, /flags: \[pair\.flag, "romanceWitnessed"\]/);
+  assert.match(component, /className="romance-epilogues"/);
+  assert.match(component, /<h2 id="romance-title">甲板之後<\/h2>/);
+  assert.match(component, /romanceEpilogues\.map\(\(romance\) =>/);
+  assert.match(component, /phaeacianPairReunited/);
+  assert.match(
+    component,
+    /hasCrew\(state, "nausicaa"\) && canRecruitCrew\(state, "nausithous"\)/,
+  );
+  assert.match(
+    component,
+    /hasCrew\(state, "nausithous"\) && canRecruitCrew\(state, "nausicaa"\)/,
+  );
+});
+
+test("keeps solo survivor epilogues independent from absent romance partners", async () => {
+  const fleetEngine = await readFile(
+    new URL("components/fleet-engine.ts", root),
+    "utf8",
+  );
+  const epilogues = fleetEngine.match(
+    /const CREW_EPILOGUES:[\s\S]+?= \{([\s\S]+?)\r?\n\};\r?\n\r?\nexport type SurvivorEpilogue/,
+  );
+  assert.ok(epilogues);
+
+  for (const staleCoupling of [
+    "與瑙西托奧斯共同建立航海學校",
+    "與佩里梅德斯共同建立航海學校",
+    "與瑟西共同主持港口醫舍",
+    "與伊安瑟建立港口醫舍",
+    "波呂斐摩斯擲出的巨木",
+    "接受先見者否決",
+    "與自己選擇的同行者延續感情",
+    "與旅途中相知的伴侶",
+  ]) {
+    assert.doesNotMatch(epilogues[1], new RegExp(staleCoupling));
+  }
+});
+
+test("keeps stats within zero to ten and immediately reveals extreme backlash", async () => {
+  const [component, choiceFlow] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("components/choice-flow.ts", root), "utf8"),
+  ]);
+
+  assert.match(choiceFlow, /export const VOYAGE_STAT_MIN = 0/);
+  assert.match(choiceFlow, /export const VOYAGE_STAT_MAX = 10/);
+  assert.match(choiceFlow, /export const VOYAGE_STAT_BASELINE = 5/);
+  assert.match(
+    choiceFlow,
+    /Math\.max\(VOYAGE_STAT_MIN, Math\.min\(VOYAGE_STAT_MAX, value\)\)/,
+  );
+  assert.match(choiceFlow, /type: "stat-backlash"/);
+  assert.match(choiceFlow, /return `stat-backlash:\$\{stat\}`/);
+  assert.match(choiceFlow, /nextStats\[stat\] = VOYAGE_STAT_BASELINE/);
+  assert.match(choiceFlow, /statBacklashes\.push\(\{/);
+  assert.match(choiceFlow, /pendingConsequence: \{[\s\S]+?statBacklashes,/);
+
+  assert.match(component, /wit: VOYAGE_STAT_BASELINE/);
+  assert.match(component, /hearts: VOYAGE_STAT_BASELINE/);
+  assert.match(component, /wrath: VOYAGE_STAT_BASELINE/);
+  assert.match(component, /const STAT_BACKLASH_COPY:/);
+  for (const title of [
+    "迷失航向",
+    "算盡眾人",
+    "眾叛親離",
+    "盲從成災",
+    "失去敬畏",
+    "海神收債",
+  ]) {
+    assert.match(component, new RegExp(`title: "${title}"`));
+  }
+  assert.match(component, /className="stat-backlashes" aria-label="極值反噬"/);
+  assert.match(component, /className="stat-backlash" data-stat=\{backlash\.stat\}/);
+  assert.match(component, /backlash\.reachedValue\} → \{backlash\.resetValue/);
+  assert.match(component, /backlash\.penaltyAmount/);
 });
 
 test("reveals each consequence in the current scene before advancing", async () => {

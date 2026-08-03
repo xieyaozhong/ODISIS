@@ -2,19 +2,20 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 const siteUrl = "https://xieyaozhong.github.io/ODISIS/";
-const socialImage = new URL("og.png", siteUrl).toString();
+const socialImage = new URL("og-v6.png", siteUrl).toString();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "Odysseus｜互動冒險",
+  title: "Odysseus｜64 幕互動冒險",
   description:
-    "踏上奧德修斯的歸途。你的智謀、人心與眾神之怒，將決定伊薩卡是否仍是家。",
+    "踏上 64 幕奧德修斯歸途：管理 0–10 的智謀、人心與神怒，招募 17 名船員，經歷個人事件、多人派遣、衝突與愛情結算。",
   applicationName: "Odysseus",
   authors: [{ name: "Odysseus" }],
   alternates: { canonical: siteUrl },
   openGraph: {
-    title: "Odysseus",
-    description: "戰爭結束了。回家，才是考驗。",
+    title: "Odysseus｜64 幕互動冒險",
+    description:
+      "三值觸及極限就會反噬；招募 17 名船員，派遣不同同伴迎戰危機，讓羈絆與愛情改寫歸途。",
     url: siteUrl,
     siteName: "Odysseus",
     locale: "zh_TW",
@@ -22,16 +23,17 @@ export const metadata: Metadata = {
     images: [
       {
         url: socialImage,
-        width: 1734,
-        height: 907,
-        alt: "Odysseus — The Long Way Home",
+        width: 1536,
+        height: 1024,
+        alt: "Odysseus 船員在風暴海面迎戰巨怪的黑陶剪影",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Odysseus",
-    description: "戰爭結束了。回家，才是考驗。",
+    title: "Odysseus｜64 幕互動冒險",
+    description:
+      "0–10 三值反噬、17 名船員、12 個個人事件、3 個多人派遣，以及由存活者共同寫成的愛情結算。",
     images: [socialImage],
   },
 };

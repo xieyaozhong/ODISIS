@@ -18,6 +18,7 @@ import {
   createInitialCrewLosses,
   hasCrew,
   hasItem,
+  MORTAL_CREW_IDS,
   normalizeFleetState,
   occupiedCargoSlots,
   occupiedCrewBerths,
@@ -82,6 +83,10 @@ test("starts with six named sailors and two occupied cargo slots", () => {
   assert.equal(occupiedCargoSlots(fleet), 2);
   assert.equal(fleet.cargo.rations, 2);
   assert.equal(fleet.crew.eidothea, "absent");
+  assert.equal(fleet.crew.mentes, "absent");
+  assert.equal(fleet.crew.neoptolemus, "absent");
+  assert.equal(fleet.crew.nausicaa, "absent");
+  assert.equal(fleet.crew.telemachus, "absent");
 });
 
 test("caps recruitment at nine berths and charges the cyclops three", () => {
@@ -196,7 +201,7 @@ test("keeps tensions separate from bonds and never cascades an accidental loss",
   );
   assert.equal(
     CREW_RELATIONSHIPS.filter((relationship) => relationship.tone === "tension").length,
-    4,
+    6,
   );
 
   const death = applyFleetEffects(
@@ -231,10 +236,65 @@ test("keeps tensions separate from bonds and never cascades an accidental loss",
 test("gives every crew profile a valid six-digit hex accent", () => {
   const profiles = Object.values(CREW_CATALOG);
 
-  assert.equal(profiles.length, 13);
+  assert.equal(profiles.length, 17);
   assert.equal(
     profiles.every((profile) => /^#[0-9A-F]{6}$/i.test(profile.accent)),
     true,
+  );
+});
+
+test("registers four new recruitable crew with berth, relationship, and ending data", () => {
+  const addedCrewIds = [
+    "mentes",
+    "neoptolemus",
+    "nausicaa",
+    "telemachus",
+  ];
+  const fleet = createFleetWithAboard(addedCrewIds);
+
+  for (const crewId of addedCrewIds) {
+    const profile = CREW_CATALOG[crewId];
+    assert.ok(profile.name.length >= 3);
+    assert.ok(profile.role.length >= 3);
+    assert.ok(profile.origin.length >= 3);
+    assert.ok(profile.trait.length >= 20);
+    assert.equal(CREW_BERTH_COSTS[crewId], 1);
+    assert.equal(
+      CREW_RELATIONSHIPS.some((relationship) =>
+        relationship.crew.includes(crewId),
+      ),
+      true,
+    );
+
+    const endings = ["e1", "e2", "e3", "e4", "e5"].map((endingId) => {
+      const epilogue = buildSurvivorEpilogues(fleet, endingId).find(
+        (entry) => entry.crewId === crewId,
+      );
+      assert.ok(epilogue);
+      assert.equal(epilogue.name, profile.name);
+      assert.ok(epilogue.text.length > 30);
+      return epilogue.text;
+    });
+    assert.equal(new Set(endings).size, 5);
+  }
+
+  assert.equal(MORTAL_CREW_IDS.includes("mentes"), false);
+  assert.equal(MORTAL_CREW_IDS.includes("neoptolemus"), true);
+  assert.equal(MORTAL_CREW_IDS.includes("nausicaa"), true);
+  assert.equal(MORTAL_CREW_IDS.includes("telemachus"), true);
+  assert.ok(
+    CREW_RELATIONSHIPS.some(
+      (relationship) =>
+        relationship.id === "two-young-shores" &&
+        relationship.tone === "bond",
+    ),
+  );
+  assert.ok(
+    CREW_RELATIONSHIPS.some(
+      (relationship) =>
+        relationship.id === "spear-and-boulder" &&
+        relationship.tone === "tension",
+    ),
   );
 });
 
@@ -395,6 +455,10 @@ test("normalizes legacy fleet-less saves and rejects invalid stored values", () 
   const legacy = normalizeFleetState({ sceneId: "s13", flags: { tideMap: true } });
   assert.equal(aboardCrew(legacy).length, 6);
   assert.equal(occupiedCargoSlots(legacy), 2);
+  assert.equal(legacy.crew.mentes, "absent");
+  assert.equal(legacy.crew.neoptolemus, "absent");
+  assert.equal(legacy.crew.nausicaa, "absent");
+  assert.equal(legacy.crew.telemachus, "absent");
 
   const normalized = normalizeFleetState({
     crew: { circe: "aboard", eurylocus: "missing" },

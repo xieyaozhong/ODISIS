@@ -130,6 +130,42 @@ export const CREW_CATALOG = {
     sigil: "潮",
     accent: "#42B8A8",
   },
+  mentes: {
+    name: "門忒斯",
+    role: "灰眼謀士",
+    origin: "塔菲奧斯（雅典娜化名）",
+    kind: "mythic",
+    trait: "以凡人的身分拆解神諭，能讓兩名互不信任的船員共同完成計策",
+    sigil: "梟",
+    accent: "#8096C8",
+  },
+  neoptolemus: {
+    name: "涅俄普托勒摩斯",
+    role: "紅髮槍士",
+    origin: "斯庫羅斯",
+    kind: "mortal",
+    trait: "阿基里斯之子；正面迎戰巨怪時無人能及，卻容易把談判逼成決鬥",
+    sigil: "槍",
+    accent: "#D45D48",
+  },
+  nausicaa: {
+    name: "納烏西卡",
+    role: "費埃克斯使節",
+    origin: "斯刻里亞",
+    kind: "mortal",
+    trait: "熟悉待客、盟誓與宮廷禮法，能替陌生人爭取一次不拔劍的機會",
+    sigil: "紗",
+    accent: "#E19AAB",
+  },
+  telemachus: {
+    name: "特勒馬科斯",
+    role: "尋父弓手",
+    origin: "伊薩卡",
+    kind: "mortal",
+    trait: "在父親傳說的陰影外尋找自己的判斷，能號召年輕船員卻挑戰舊權威",
+    sigil: "芽",
+    accent: "#7FAE67",
+  },
 } as const satisfies Record<string, CrewProfile>;
 
 export type CrewId = keyof typeof CREW_CATALOG;
@@ -151,6 +187,10 @@ export const CREW_BERTH_COSTS = {
   nausithous: 1,
   cassandra: 1,
   eidothea: 1,
+  mentes: 1,
+  neoptolemus: 1,
+  nausicaa: 1,
+  telemachus: 1,
 } as const satisfies Record<CrewId, number>;
 
 export type CrewRelationship = {
@@ -229,6 +269,41 @@ export const CREW_RELATIONSHIPS = [
     crew: ["eidothea", "cassandra"],
     label: "真臉與預兆",
     description: "變形者相信秘密能救船，先見者堅持所有危險都應在甲板上被說破。",
+    tone: "tension",
+  },
+  {
+    id: "owl-and-heir",
+    crew: ["mentes", "telemachus"],
+    label: "灰眼授策",
+    description: "門忒斯教王子先問船員要承受什麼，再問英雄能得到什麼；兩人同行時能把神意拆成凡人可執行的計策。",
+    tone: "bond",
+  },
+  {
+    id: "trojan-wound",
+    crew: ["neoptolemus", "cassandra"],
+    label: "特洛伊舊傷",
+    description: "槍士繼承勝利者的名字，先見者記得城破的每一聲哭喊；任何涉及俘虜的命令都會使兩人公開對立。",
+    tone: "tension",
+  },
+  {
+    id: "phaeacian-home",
+    crew: ["nausicaa", "nausithous"],
+    label: "故鄉雙帆",
+    description: "使節理解港口的人情，領航員理解港外的潮汐；共同派遣時，能讓陌生海岸同時願意接船與送船。",
+    tone: "bond",
+  },
+  {
+    id: "two-young-shores",
+    crew: ["nausicaa", "telemachus"],
+    label: "兩岸初盟",
+    description: "兩名被家國寄予厚望的年輕人，在夜間值班時談起不必由父輩決定的未來；長久同行可能長成更深的情愫。",
+    tone: "bond",
+  },
+  {
+    id: "spear-and-boulder",
+    crew: ["neoptolemus", "polyphemus"],
+    label: "槍鋒與巨石",
+    description: "槍士想證明凡人也能獨力斬怪，獨眼巨人則厭惡被當成攻城器械；若同時出戰，強大武力也可能先彼此較量。",
     tone: "tension",
   },
 ] as const satisfies readonly CrewRelationship[];
@@ -447,6 +522,10 @@ const CASUALTY_ORDER: CrewId[] = [
   "eidothea",
   "polyphemus",
   "circe",
+  "neoptolemus",
+  "telemachus",
+  "nausicaa",
+  "mentes",
 ];
 
 export const MORTAL_CREW_IDS: CrewId[] = [
@@ -459,6 +538,9 @@ export const MORTAL_CREW_IDS: CrewId[] = [
   "ianthe",
   "nausithous",
   "cassandra",
+  "neoptolemus",
+  "nausicaa",
+  "telemachus",
 ];
 
 export function createInitialCrew(): CrewRoster {
@@ -476,6 +558,10 @@ export function createInitialCrew(): CrewRoster {
     nausithous: "absent",
     cassandra: "absent",
     eidothea: "absent",
+    mentes: "absent",
+    neoptolemus: "absent",
+    nausicaa: "absent",
+    telemachus: "absent",
   };
 }
 
@@ -864,7 +950,7 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e2: "趁血洗後的退潮駛走最後一艘黑船，終身沒有再進伊薩卡港。",
     e3: "依星位與浪重重畫歸途，多年後把一艘沒有國王的船帶回伊薩卡。",
     e4: "以斷槳撐過漩渦，獲救後將海神收債的精確潮時刻在港牆上。",
-    e5: "與瑙西托奧斯共同建立航海學校，讓舵手的判斷可以推翻王的衝動。",
+    e5: "建立由多名舵手共同校驗的航海學校，讓讀浪者的判斷可以推翻王的衝動。",
   },
   elpenor: {
     e1: "活著走下桅杆後成為造船匠，所有新船都替最年輕的水手留下安全繩。",
@@ -892,7 +978,7 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e2: "替敵我雙方包紮到血乾，天亮前帶著藥箱離開王宮與新的戰爭。",
     e3: "讓造筏隊熬過傷口與飢餓；她不保證船長回來，只保證活人能回去。",
     e4: "以蓮鹽維持清醒抓住浮木，被漁船救起後建立沉船者醫舍。",
-    e5: "與瑟西共同主持港口醫舍，醫療不再依照王、奴隸或外鄉人的身分排序。",
+    e5: "主持不問身分的港口醫舍，醫療不再依照王、奴隸或外鄉人的位置排序。",
   },
   polyphemus: {
     e1: "住在伊薩卡北崖牧羊，以巨石築起防波堤，始終不踏進王宮。",
@@ -906,7 +992,7 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e2: "在大廳血跡凝固前化作海鳥離船，從此不再替奧德修斯解任何咒。",
     e3: "解開卡呂普索籠罩海岸的迷霧，替船員指出一條不需要永生也能離開的路。",
     e4: "化作海鳥飛出浪牆，銜走一片銘名桅木，讓死者仍有東西抵達岸上。",
-    e5: "與伊安瑟建立港口醫舍，並把變形術只用在防止瘟疫蔓延的動物身上。",
+    e5: "替港口醫舍守住藥草與隔離線，並把變形術只用在阻止瘟疫蔓延。",
   },
   ligeia: {
     e1: "住進潮汐塔，把死者姓名唱成入港歌；她的聲音第一次使人靠岸而非觸礁。",
@@ -920,7 +1006,7 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e2: "載走不願效忠血色王座的家眷，將他們安全送往費埃克斯人的海岸。",
     e3: "接下船舵，依費埃克斯人的無星航法，把沒有國王的船送回伊薩卡。",
     e4: "乘船尾殘片穿過浪牆，獲救後封存那條航線，不再讓任何船追逐神怒。",
-    e5: "與佩里梅德斯共同建立航海學校，也成為伊薩卡第一位外鄉議員。",
+    e5: "把費埃克斯無星航法帶進公共航海學校，也成為伊薩卡第一位外鄉議員。",
   },
   cassandra: {
     e1: "在議事場得到公開席位；她的警告第一次被完整記錄，也第一次能改變決定。",
@@ -935,6 +1021,34 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "以潮貝喚出離島暗流，帶船員離開永生海岸；自己則留下確保最後一艘筏啟航。",
     e4: "化入父親普洛透斯變出的海霧而生還，此後每逢沉船便替死者指引回岸的潮線。",
     e5: "成為歸航議會的潮汐席，任何遠航都須先備妥返程糧秣與失事者的救援航線。",
+  },
+  mentes: {
+    e1: "在慶典黎明卸下門忒斯的凡人面容，雅典娜只留下那枚梟羽，讓伊薩卡知道這次歸航也由凡人的選擇完成。",
+    e2: "拒絕替血洗披上神意的外衣，在王宮屋脊顯露灰眼真身；從此奧德修斯的祈禱再也沒有得到她的回答。",
+    e3: "把最後一道離島計策寫在橄欖皮上交給船員，隨後化成海燕離去，讓沒有英雄的眾人親自選出船長。",
+    e4: "以青銅盾替兩名水手擋住雷火後消失於浪牆；倖存者只撈到一根乾燥梟羽，證明神也曾替凡人付出代價。",
+    e5: "不以女神身分占據議席，而讓門忒斯成為公開職稱：任何出航者都可擔任質疑權力、拆解神諭的灰眼謀士。",
+  },
+  neoptolemus: {
+    e1: "把父親的長槍熔成港門門閂，轉而訓練護航隊；他第一次因守住一條生命而非攻下一座城被人記住。",
+    e2: "在宮殿血泊裡看見另一個特洛伊，拒絕再替英雄之名殺人，獨自乘小艇返回斯庫羅斯尋找沒有戰歌的家。",
+    e3: "以長槍撐起造筏棚架，帶領年輕船員離開永生島；他不再自稱阿基里斯之子，只報上自己的名字。",
+    e4: "抓住浪裡一根巨木衝出雷海，獲救後在槍柄刻滿沉船者姓名，從此每次拔槍前都先讀一遍。",
+    e5: "擔任歸航議會的岸防官，但接受非軍人席否決任何復仇遠征；那柄最鋒利的槍終於學會停在命令之前。",
+  },
+  nausicaa: {
+    e1: "以費埃克斯使節身分留在伊薩卡，開設不問來歷的旅人之家；任何濕透的陌生人都能先得到衣服與麵包。",
+    e2: "護送宮殿裡的孩子與傷者登上中立船，隨後封閉兩國王室航線，直到伊薩卡願意為血洗接受審判。",
+    e3: "把自己的白紗撕成船帆標記，引導筏隊穿過無風海；她選擇與返鄉者同行，而非等待故事裡的英雄來求婚。",
+    e4: "靠費埃克斯人的浮布袋撐過巨浪，回國後建立海難接待所，將每一位無名漂流者都當作可能歸來的親人。",
+    e5: "成為兩島間第一位常駐使節，堅持任何同行與去留都由本人選擇；婚盟不再是國王交換航路的條件。",
+  },
+  telemachus: {
+    e1: "與父親並肩走入港口，卻拒絕只做王位的影子；他召集同齡船員成立議席，讓歸來者也必須回答留下者的質問。",
+    e2: "在王宮殺戮後放下祖傳弓，帶著願意離開的人重建岸村；他沒有繼承血色王座，也沒有再追逐父親的傳說。",
+    e3: "接受船員推選而非血統任命，帶筏隊離開女神海岸；第一次掌舵時，他選擇的方向與父親完全不同。",
+    e4: "用祖傳弓弦綁住三名落水者，自己最後才攀上殘骸；返鄉後，他把王子的稱號刻進沉船者石碑最下方。",
+    e5: "在歸航議會保留年輕席，也讓每個年輕人自由決定同行或離岸；伊薩卡的未來第一次不由缺席的父親安排。",
   },
 };
 

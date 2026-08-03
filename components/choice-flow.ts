@@ -16,6 +16,24 @@ export type VoyageStats = {
   wrath: number;
 };
 
+export type VoyageStat = keyof VoyageStats;
+export type StatExtreme = "minimum" | "maximum";
+
+export const VOYAGE_STAT_MIN = 0;
+export const VOYAGE_STAT_MAX = 10;
+export const VOYAGE_STAT_BASELINE = 5;
+
+export type StatBacklashEvent = {
+  type: "stat-backlash";
+  stat: VoyageStat;
+  extreme: StatExtreme;
+  reachedValue: typeof VOYAGE_STAT_MIN | typeof VOYAGE_STAT_MAX;
+  resetValue: typeof VOYAGE_STAT_BASELINE;
+  penaltyStat: VoyageStat;
+  penaltyAmount: -2 | 2;
+  flag: string;
+};
+
 export type PendingConsequence = {
   fromSceneId: string;
   nextSceneId: string;
@@ -23,6 +41,7 @@ export type PendingConsequence = {
   result: string;
   fleetEvents: FleetEvent[];
   statChanges: VoyageStats;
+  statBacklashes: StatBacklashEvent[];
   triggeredBy?: CrewId;
 };
 
@@ -60,8 +79,56 @@ export type ResolvedVoyageChoice = {
   triggeredBy?: CrewId;
 };
 
+const VOYAGE_STATS: VoyageStat[] = ["wit", "hearts", "wrath"];
+
+const STAT_BACKLASH_PENALTIES: Record<
+  VoyageStat,
+  Record<StatExtreme, { stat: VoyageStat; amount: -2 | 2 }>
+> = {
+  wit: {
+    minimum: { stat: "hearts", amount: -2 },
+    maximum: { stat: "wrath", amount: 2 },
+  },
+  hearts: {
+    minimum: { stat: "wit", amount: -2 },
+    maximum: { stat: "wrath", amount: 2 },
+  },
+  wrath: {
+    minimum: { stat: "wit", amount: -2 },
+    maximum: { stat: "hearts", amount: -2 },
+  },
+};
+
+export function statBacklashFlag(stat: VoyageStat) {
+  return `stat-backlash:${stat}`;
+}
+
+export function isStatBacklashEvent(value: unknown): value is StatBacklashEvent {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const event = value as Record<string, unknown>;
+  if (
+    event.type !== "stat-backlash" ||
+    (event.stat !== "wit" && event.stat !== "hearts" && event.stat !== "wrath") ||
+    (event.extreme !== "minimum" && event.extreme !== "maximum")
+  ) {
+    return false;
+  }
+  const stat = event.stat as VoyageStat;
+  const extreme = event.extreme as StatExtreme;
+  const expectedPenalty = STAT_BACKLASH_PENALTIES[stat][extreme];
+  const expectedReachedValue =
+    extreme === "minimum" ? VOYAGE_STAT_MIN : VOYAGE_STAT_MAX;
+  return (
+    event.reachedValue === expectedReachedValue &&
+    event.resetValue === VOYAGE_STAT_BASELINE &&
+    event.penaltyStat === expectedPenalty.stat &&
+    event.penaltyAmount === expectedPenalty.amount &&
+    event.flag === statBacklashFlag(stat)
+  );
+}
+
 function clampStat(value: number) {
-  return Math.max(0, Math.min(6, value));
+  return Math.max(VOYAGE_STAT_MIN, Math.min(VOYAGE_STAT_MAX, value));
 }
 
 export function applyResolvedChoice<TState extends ChoiceFlowState>(
@@ -81,6 +148,52 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
   resolved.flags?.forEach((flag) => {
     nextFlags[flag] = true;
   });
+  const statBacklashes: StatBacklashEvent[] = [];
+  const handledBacklashes = new Set<VoyageStat>();
+  while (true) {
+    const reachedExtremes: Array<{
+      stat: VoyageStat;
+      reachedValue: StatBacklashEvent["reachedValue"];
+      extreme: StatExtreme;
+    }> = [];
+    VOYAGE_STATS.forEach((stat) => {
+      if (handledBacklashes.has(stat)) return;
+      const currentValue = nextStats[stat];
+      if (currentValue !== VOYAGE_STAT_MIN && currentValue !== VOYAGE_STAT_MAX) {
+        return;
+      }
+      const reachedValue =
+        currentValue === VOYAGE_STAT_MIN ? VOYAGE_STAT_MIN : VOYAGE_STAT_MAX;
+      const extreme: StatExtreme =
+        reachedValue === VOYAGE_STAT_MIN ? "minimum" : "maximum";
+      reachedExtremes.push({ stat, reachedValue, extreme });
+    });
+    if (reachedExtremes.length === 0) break;
+
+    reachedExtremes.forEach(({ stat, reachedValue, extreme }) => {
+      handledBacklashes.add(stat);
+      const penalty = STAT_BACKLASH_PENALTIES[stat][extreme];
+      const flag = statBacklashFlag(stat);
+      nextStats[stat] = VOYAGE_STAT_BASELINE;
+      nextFlags[flag] = true;
+      statBacklashes.push({
+        type: "stat-backlash",
+        stat,
+        extreme,
+        reachedValue,
+        resetValue: VOYAGE_STAT_BASELINE,
+        penaltyStat: penalty.stat,
+        penaltyAmount: penalty.amount,
+        flag,
+      });
+    });
+    reachedExtremes.forEach(({ stat, extreme }) => {
+      const penalty = STAT_BACKLASH_PENALTIES[stat][extreme];
+      nextStats[penalty.stat] = clampStat(
+        nextStats[penalty.stat] + penalty.amount,
+      );
+    });
+  }
   const fleet = applyFleetEffects(current, resolved.effects, {
     scene: sceneTitle,
   });
@@ -120,6 +233,7 @@ export function applyResolvedChoice<TState extends ChoiceFlowState>(
       choiceLabel: resolved.choiceLabel,
       result: resolved.result,
       fleetEvents: fleet.events,
+      statBacklashes,
       statChanges: {
         wit: nextStats.wit - current.stats.wit,
         hearts: nextStats.hearts - current.stats.hearts,

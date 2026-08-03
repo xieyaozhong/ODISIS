@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   activeRelationshipsForCrew,
+  applyFleetEffects,
   aboardCrew,
   buildSurvivorEpilogues,
   canRecruitCrew,
@@ -44,9 +45,14 @@ import {
   applyResolvedChoice,
   continueFromConsequence,
   continueFromRecruitment,
+  isStatBacklashEvent,
   resolvePendingRecruitment,
+  VOYAGE_STAT_BASELINE,
+  VOYAGE_STAT_MAX,
+  VOYAGE_STAT_MIN,
   type PendingConsequence,
   type PendingRecruitment,
+  type StatBacklashEvent,
   type VoyageStats,
 } from "./choice-flow";
 
@@ -63,7 +69,7 @@ type Outcome = {
 };
 
 type GameState = {
-  version: 5;
+  version: 6;
   started: boolean;
   sceneId: string;
   stats: Stats;
@@ -99,7 +105,16 @@ type ConflictChoice = {
   visible?: (state: GameState) => boolean;
 };
 
-type Choice = StandardChoice | ConflictChoice;
+type DispatchChoice = {
+  kind: "dispatch";
+  id: string;
+  prompt: string;
+  detail: string;
+  options: Array<StandardChoice & { triggeredBy: CrewId }>;
+  visible?: (state: GameState) => boolean;
+};
+
+type Choice = StandardChoice | ConflictChoice | DispatchChoice;
 
 type EventArtFile =
   | "departure.png"
@@ -137,7 +152,8 @@ type Scene = {
   };
 };
 
-const STORAGE_KEY = "odisis-voyage-v5";
+const STORAGE_KEY = "odisis-voyage-v6";
+const V5_STORAGE_KEY = "odisis-voyage-v5";
 const V4_STORAGE_KEY = "odisis-voyage-v4";
 const V3_STORAGE_KEY = "odisis-voyage-v3";
 const V2_STORAGE_KEY = "odisis-voyage-v2";
@@ -145,10 +161,14 @@ const V1_STORAGE_KEY = "odisis-voyage-v1";
 
 function createInitialState(): GameState {
   return {
-    version: 5,
+    version: 6,
     started: false,
     sceneId: "s01",
-    stats: { wit: 3, hearts: 3, wrath: 1 },
+    stats: {
+      wit: VOYAGE_STAT_BASELINE,
+      hearts: VOYAGE_STAT_BASELINE,
+      wrath: VOYAGE_STAT_BASELINE,
+    },
     flags: {},
     crew: createInitialCrew(),
     cargo: createInitialCargo(),
@@ -168,6 +188,115 @@ function giveTideShell(state: GameState): FleetEffect[] {
   return hasItem(state, "tideShell")
     ? []
     : [{ type: "item", itemId: "tideShell", amount: 1 }];
+}
+
+function afterPhaeacianCrewEvent(state: GameState) {
+  return state.flags.phaeacianPairReunited ? "s19" : "s18";
+}
+
+type RomancePair = {
+  id: string;
+  crew: readonly [CrewId, CrewId];
+  flag: string;
+  sparkFlags: readonly string[];
+  title: string;
+  endings: Record<EndingId, string>;
+};
+
+const ROMANCE_PAIRS = [
+  {
+    id: "dissent-ink",
+    crew: ["eurylocus", "eurybates"],
+    flag: "romanceDissentInk",
+    sparkFlags: ["eurylocusVeto", "ordersShared"],
+    title: "異議與墨跡",
+    endings: {
+      e1: "他們共同主持伊薩卡的船員議會，也把彼此未說完的反對寫在同一本航海簿。",
+      e2: "兩人在血色王座落成前攜手離港；從此替每艘拒絕戰爭的船保存航海誌。",
+      e3: "沒有船長的返航由他們輪流主持：一人提出異議，一人確保異議不被歷史刪去。",
+      e4: "兩只綁在一起的油布書箱漂到同一片岸；獲救後，他們再沒有分開保管真相。",
+      e5: "新議會替他們留下相鄰兩席，後來人分不清哪些法條是辯論，哪些其實是情書。",
+    },
+  },
+  {
+    id: "healer-prophet",
+    crew: ["ianthe", "cassandra"],
+    flag: "romanceHealerProphet",
+    sparkFlags: ["healerTrustedProphet", "iantheCrewRemedy"],
+    title: "醫者與先見",
+    endings: {
+      e1: "她們在港邊開設診療所；一人治療傷口，一人終於被允許提前阻止傷口。",
+      e2: "兩人替敵我包紮至黎明，隨後帶著藥箱與預言離開不肯停止流血的王宮。",
+      e3: "卡珊德拉看見每一場風暴，伊安瑟則讓她不必獨自承受；她們一起帶造筏隊離島。",
+      e4: "預言與白蓮苦鹽把她們帶到同一塊浮木，之後每一間沉船者醫舍都有兩張床。",
+      e5: "她們把預兆列入公共醫療：先見者可以被相信，病人也不再因身分決定誰先獲救。",
+    },
+  },
+  {
+    id: "forbidden-harmony",
+    crew: ["circe", "ligeia"],
+    flag: "romanceForbiddenHarmony",
+    sparkFlags: ["forbiddenDuet", "sirenLeadsDuet"],
+    title: "禁誓和聲",
+    endings: {
+      e1: "她們在潮汐塔合寫一首不獵食旅人的歌，女巫的咒語第一次只負責讓船平安靠岸。",
+      e2: "血洗開始前，她們一同化入海霧；此後伊薩卡戰船出航時，海面永遠拒絕歌唱。",
+      e3: "一段咒誓和聲撕開卡呂普索的霧，她們替凡人指出離島航線後回到自己的潮塔。",
+      e4: "瑟西化鳥、利姬亞化浪，在同一塊銘名桅木旁重逢，替未歸者唱到風暴止息。",
+      e5: "兩人共同主持公共潮歌塔，魔法與歌聲都必須服務靠岸者，而不再服務孤獨。",
+    },
+  },
+  {
+    id: "two-helms",
+    crew: ["perimedes", "nausithous"],
+    flag: "romanceTwoHelms",
+    sparkFlags: ["sharedNightHelm", "nausithousReefMap"],
+    title: "雙舵夜航",
+    endings: {
+      e1: "他們開闢伊薩卡—斯刻里亞固定航線，往後每次夜航都由兩人共同接舵。",
+      e2: "兩人駛走最後一艘不願效忠血色王座的船，將彼此的家定在沒有王旗的航線上。",
+      e3: "一人讀星、一人讀浪，沒有船長的黑船仍在多年後回到伊薩卡，也把他們一起帶回。",
+      e4: "兩人抱住同一截斷舵漂過浪牆；獲救後，他們再也不准任何夜哨只留一名舵手。",
+      e5: "雙舵成為新航海法：重要航線必須由兩人共同決定，而他們自願承包了每一趟遠航。",
+    },
+  },
+  {
+    id: "young-shores",
+    crew: ["nausicaa", "telemachus"],
+    flag: "romanceYoungShores",
+    sparkFlags: ["nausicaaVoice", "sonOwnChoice"],
+    title: "兩岸初盟",
+    endings: {
+      e1: "他們拒絕把感情寫成王室婚盟，自行決定在伊薩卡與斯刻里亞之間往返，也保留各自的船。",
+      e2: "兩名年輕人沒有繼承血色王座；他們帶走願意離開的人，在另一座海灣建立不靠屠殺的家。",
+      e3: "他們把父輩留下的名字刻在不同船首，並肩尋找一條不必等待英雄回來的人生。",
+      e4: "兩面年輕的帆在風暴後先後被找到；他們用餘生證明兩座島的故事不必由父親代寫。",
+      e5: "兩人建立兩島青年航線，不接受安排好的盟約；每一次靠岸或離開，都由彼此重新選擇。",
+    },
+  },
+] as const satisfies readonly RomancePair[];
+
+function romancePairForState(state: GameState) {
+  return ROMANCE_PAIRS.find(
+    (pair) =>
+      pair.crew.every((crewId) => hasCrew(state, crewId)) &&
+      !state.flags[pair.flag] &&
+      pair.sparkFlags.some((flag) => state.flags[flag]),
+  );
+}
+
+function buildRomanceEpilogues(state: GameState, endingId: EndingId) {
+  return ROMANCE_PAIRS.filter(
+    (pair) =>
+      state.flags[pair.flag] &&
+      pair.crew.every((crewId) => hasCrew(state, crewId)),
+  ).map((pair) => ({
+    id: pair.id,
+    title: pair.title,
+    names: pair.crew.map((crewId) => CREW_CATALOG[crewId].name).join(" × "),
+    sigils: pair.crew.map((crewId) => CREW_CATALOG[crewId].sigil).join(" · "),
+    text: pair.endings[endingId],
+  }));
 }
 
 const SCENES: Record<string, Scene> = {
@@ -217,6 +346,20 @@ const SCENES: Record<string, Scene> = {
           result: "你命黑船逆著返鄉船潮轉向。阿格門農的獅旗沒有等待，卻為你留著一盞艉燈。",
         },
       },
+      {
+        label: "讓青銅眼的陌生航士以門忒斯之名登船",
+        detail: "她不交代故鄉，只說能替你看見每個計策沒有照到的角落。",
+        tag: "特殊招募",
+        triggeredBy: "mentes",
+        visible: (state) => canRecruitCrew(state, "mentes"),
+        outcome: {
+          next: "s02",
+          delta: { wit: 1, wrath: 1 },
+          flags: ["mentesAboard"],
+          effects: [{ type: "recruit", crewId: "mentes" }],
+          result: "陌生人把灰橄欖枝插進桅繩，自稱門忒斯。她看海的神情，像海也必須先向她解釋自己。",
+        },
+      },
     ],
   },
   ag01: {
@@ -248,8 +391,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "讓歐律巴忒斯替兩王寫下分航誓約",
         detail: "把爭吵變成一份每艘船都能作證的承諾。",
-        requires: (state) => hasCrew(state, "eurybates") || state.stats.wit >= 4,
-        requirement: "需要歐律巴忒斯在船上，或智謀 4",
+        requires: (state) => hasCrew(state, "eurybates") || state.stats.wit >= 6,
+        requirement: "需要歐律巴忒斯在船上，或智謀 6",
         outcome: {
           next: "ag02",
           delta: { wit: 1, hearts: 1 },
@@ -266,6 +409,20 @@ const SCENES: Record<string, Scene> = {
           delta: { hearts: 1 },
           flags: ["admittedHorse"],
           result: "阿格門農沉默。俘虜隊伍裡，卡珊德拉第一次抬頭直視一位願意承認代價的希臘王。",
+        },
+      },
+      {
+        label: "請涅俄普托勒摩斯收起阿基里斯的槍，改守返鄉船",
+        detail: "讓最年輕的攻城者學會一種不以城門為終點的勇武。",
+        tag: "特殊招募",
+        triggeredBy: "neoptolemus",
+        visible: (state) => canRecruitCrew(state, "neoptolemus"),
+        outcome: {
+          next: "ag02",
+          delta: { hearts: 1, wrath: 1 },
+          flags: ["neoptolemusAboard"],
+          effects: [{ type: "recruit", crewId: "neoptolemus" }],
+          result: "阿基里斯之子把長槍橫放在槳架上。第一次，他的武器不是指向一座等待被攻破的家。",
         },
       },
     ],
@@ -370,8 +527,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "相信佩里梅德斯讀出的逆浪",
         detail: "岸火可以偽造，撞過岩壁才折返的浪不會。",
-        requires: (state) => hasCrew(state, "perimedes") || state.stats.wit >= 4,
-        requirement: "需要佩里梅德斯在船上，或智謀 4",
+        requires: (state) => hasCrew(state, "perimedes") || state.stats.wit >= 6,
+        requirement: "需要佩里梅德斯在船上，或智謀 6",
         outcome: {
           next: "ag04",
           delta: { wit: 1 },
@@ -437,8 +594,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "以獅印派快船先回邁錫尼示警",
         detail: "讓證據比王船更早抵達獅門。",
-        requires: (state) => hasItem(state, "atreusSeal") && state.stats.wit >= 4,
-        requirement: "需要阿特柔斯獅印與智謀 4",
+        requires: (state) => hasItem(state, "atreusSeal") && state.stats.wit >= 6,
+        requirement: "需要阿特柔斯獅印與智謀 6",
         outcome: {
           next: "ag05",
           delta: { wit: 1 },
@@ -454,7 +611,7 @@ const SCENES: Record<string, Scene> = {
         visible: (state) =>
           Boolean(state.flags.admittedHorse) &&
           Boolean(state.flags.cleanOffering || state.flags.heardCassandra) &&
-          state.stats.hearts >= 4 &&
+          state.stats.hearts >= 6 &&
           canRecruitCrew(state, "cassandra"),
         outcome: {
           next: "ag05",
@@ -493,7 +650,7 @@ const SCENES: Record<string, Scene> = {
     title: "獅門向東，伊薩卡向西",
     body: [
       "阿格門農的船首指向邁錫尼，伊薩卡卻在另一片海後。兩位王最後一次並肩，現在必須切斷編隊。",
-      "獅旗升到最高處。阿格門農送來一甕黑酒，說下一次飲用應該是在彼此仍活著的宮中。",
+      "獅旗升到最高處。阿格門農送來一甕黑酒與祭岸苦鹽，說下一次飲用應該是在彼此仍活著的宮中。",
     ],
     choices: [
       {
@@ -505,7 +662,10 @@ const SCENES: Record<string, Scene> = {
           next: afterAgamemnon(state),
           delta: { wit: 1 },
           flags: ["partedInHonor"],
-          effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
+          effects: [
+            { type: "item", itemId: "blackWine", amount: 1 },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
+          ],
           result: "王印讓護航船沒有追問你的突然轉向。破曉前，東方只剩一點獅旗。",
         }),
       },
@@ -519,7 +679,10 @@ const SCENES: Record<string, Scene> = {
           next: afterAgamemnon(state),
           delta: { hearts: 1, wrath: -1 },
           flags: ["avoidedAtreusWake"],
-          effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
+          effects: [
+            { type: "item", itemId: "blackWine", amount: 1 },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
+          ],
           result: "你沒有吹分航號。黑船像從夢裡退出，卡珊德拉則在天亮前剪斷最後一個結。",
         }),
       },
@@ -533,6 +696,7 @@ const SCENES: Record<string, Scene> = {
           effects: [
             { type: "casualties", count: 1, causeId: "stormParting" },
             { type: "item", itemId: "blackWine", amount: 1 },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
           ],
           result: "兩支艦隊把帆推到極限。暴風替勝負落幕，也從你的甲板帶走一個名字。",
         }),
@@ -552,8 +716,27 @@ const SCENES: Record<string, Scene> = {
               ? []
               : ([{ type: "item", itemId: "atreusSeal", amount: 1 }] satisfies FleetEffect[])),
             { type: "item", itemId: "blackWine", amount: 1 },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
           ],
           result: "受創王船重新升帆，你的斷纜卻帶走一名救援者。阿格門農送來獅印，兩支船隊從此分航。",
+        }),
+      },
+      {
+        label: "讓灰眼航士離開獅旗，以門忒斯之名加入黑船",
+        detail: "她說盟王需要讚同，返鄉者更需要一個會拆解神諭的反對席。",
+        tag: "特殊招募",
+        triggeredBy: "mentes",
+        visible: (state) => canRecruitCrew(state, "mentes"),
+        outcome: (state) => ({
+          next: afterAgamemnon(state),
+          delta: { wit: 1, hearts: 1 },
+          flags: ["mentesAboard", "mentesFromLionFleet"],
+          effects: [
+            { type: "recruit", crewId: "mentes" },
+            { type: "item", itemId: "blackWine", amount: 1 },
+            { type: "item", itemId: "lotusSalt", amount: 1 },
+          ],
+          result: "門忒斯把獅旗留在另一艘船，帶著補給跨過舷板。她先問卡珊德拉看見什麼，再問全船誰敢指出女神也可能犯錯。",
         }),
       },
     ],
@@ -756,8 +939,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "用公羊與船索拖開巨石",
         detail: "不碰他的眼睛，只把羊群的力量變成你們的力量。",
-        requires: (state) => state.stats.wit >= 4 && state.stats.hearts >= 5,
-        requirement: "需要智謀 4、人心 5",
+        requires: (state) => state.stats.wit >= 6 && state.stats.hearts >= 7,
+        requirement: "需要智謀 6、人心 7",
         outcome: {
           next: "s06",
           delta: { wit: 1, hearts: -1, wrath: -1 },
@@ -784,8 +967,8 @@ const SCENES: Record<string, Scene> = {
         visible: (state) =>
           Boolean(state.flags.guestMercy) &&
           !state.flags.plunderedCave &&
-          state.stats.hearts >= 4 &&
-          state.stats.wrath <= 2 &&
+          state.stats.hearts >= 6 &&
+          state.stats.wrath <= 4 &&
           hasItem(state, "blackWine") &&
           hasItem(state, "lotusSalt") &&
           canRecruitCrew(state, "polyphemus"),
@@ -904,8 +1087,8 @@ const SCENES: Record<string, Scene> = {
         label: "訂下先守夜、後加餐的同桌契約",
         detail: "讓力量先為全船工作，再由全船供養力量。",
         triggeredBy: "polyphemus",
-        requires: (state) => (state.cargo.rations ?? 0) >= 1 && state.stats.wit >= 4,
-        requirement: "需要 1 份最後軍糧與智謀 4",
+        requires: (state) => (state.cargo.rations ?? 0) >= 1 && state.stats.wit >= 6,
+        requirement: "需要 1 份最後軍糧與智謀 6",
         outcome: {
           next: "s06",
           delta: { wit: 1, hearts: 1 },
@@ -1004,7 +1187,7 @@ const SCENES: Record<string, Scene> = {
         label: "公開風袋真相，讓眾人輪流守夜",
         detail: "把秘密變成共同的責任。",
         outcome: (state) =>
-          state.stats.hearts >= 4
+          state.stats.hearts >= 6
             ? {
                 next: "s09",
                 delta: { wit: 1, hearts: 1 },
@@ -1317,8 +1500,8 @@ const SCENES: Record<string, Scene> = {
               state.flags.truthBeforeProteus ||
               state.flags.prophetsRecognize,
           ) &&
-          state.stats.hearts >= 4 &&
-          state.stats.wrath <= 3 &&
+          state.stats.hearts >= 6 &&
+          state.stats.wrath <= 4 &&
           canRecruitCrew(state, "eidothea"),
         outcome: (state) => ({
           next: "ci05",
@@ -1565,8 +1748,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "以誓約換取同伴與指引",
         detail: "讓敵意坐上同一張桌。",
-        requires: (state) => state.stats.wit >= 4,
-        requirement: "需要智謀 4",
+        requires: (state) => state.stats.wit >= 6,
+        requirement: "需要智謀 6",
         outcome: {
           next: "s10",
           delta: { wit: 1, hearts: 1, wrath: -1 },
@@ -1619,27 +1802,33 @@ const SCENES: Record<string, Scene> = {
       {
         label: "聽從船員，今夜離開",
         detail: "安全不是目的地。",
-        outcome: {
+        outcome: (state) => ({
           next: "s11",
           delta: { hearts: 1 },
-          effects: [
-            { type: "kill", crewIds: ["elpenor"], causeId: "elpenorFall" },
-          ],
-          result: "沒有號角，沒有宴會。你們在月落前把船推回黑海。",
-        },
+          effects: state.flags.elpenorSecured
+            ? []
+            : [{ type: "kill", crewIds: ["elpenor"], causeId: "elpenorFall" }],
+          result: state.flags.elpenorSecured
+            ? "安全索在屋頂邊緣繃緊。埃爾佩諾驚醒後活著爬回甲板，你們在月落前把船推回黑海。"
+            : "沒有號角，沒有宴會。你們在月落前把船推回黑海；屋頂下只留下沒有被扣上的安全索。",
+        }),
       },
       {
         label: "再留三日，學會死亡之海的路",
         detail: "用一點信任，換下一段航程的地圖。",
-        outcome: {
+        outcome: (state) => ({
           next: "s11",
           delta: { wit: 1, hearts: -1 },
           effects: [
-            { type: "kill", crewIds: ["elpenor"], causeId: "elpenorFall" },
+            ...(state.flags.elpenorSecured
+              ? []
+              : [{ type: "kill" as const, crewIds: ["elpenor" as const], causeId: "elpenorFall" as const }]),
             { type: "item", itemId: "underworldChart", amount: 1 },
           ],
-          result: "喀耳刻在灰上畫出冥府入口。第四日，你沒有再找留下的理由。",
-        },
+          result: state.flags.elpenorSecured
+            ? "喀耳刻在灰上畫圖時，安全索救回了從屋頂滑落的埃爾佩諾。第四日，你帶著地圖與活人離開。"
+            : "喀耳刻在灰上畫出冥府入口。第四日，你帶走地圖，卻在屋頂下少點了一個名字。",
+        }),
       },
       {
         label: "邀瑟西以女巫航士的身分同行",
@@ -1649,8 +1838,8 @@ const SCENES: Record<string, Scene> = {
         visible: (state) =>
           Boolean(state.flags.circePact) &&
           hasItem(state, "molyRoot") &&
-          state.stats.hearts >= 4 &&
-          state.stats.wrath <= 3 &&
+          state.stats.hearts >= 6 &&
+          state.stats.wrath <= 4 &&
           canRecruitCrew(state, "circe"),
         outcome: {
           next: "ci03",
@@ -1853,7 +2042,7 @@ const SCENES: Record<string, Scene> = {
         label: "讓船員塞耳，將自己綁上桅杆",
         detail: "聽見一切，但把決定權交給同伴。",
         outcome: (state) =>
-          state.stats.hearts >= 3
+          state.stats.hearts >= 5
             ? {
                 next: "s13",
                 delta: { wit: 1, hearts: 1 },
@@ -1880,8 +2069,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "解讀歌聲裡的潮汐",
         detail: "把誘惑拆成節拍，把節拍讀成地圖。",
-        requires: (state) => state.stats.wit >= 5,
-        requirement: "需要智謀 5",
+        requires: (state) => state.stats.wit >= 7,
+        requirement: "需要智謀 7",
         outcome: {
           next: "s13",
           delta: { wit: 1, wrath: 1 },
@@ -1898,8 +2087,8 @@ const SCENES: Record<string, Scene> = {
         visible: (state) =>
           hasCrew(state, "circe") &&
           hasItem(state, "underworldChart") &&
-          state.stats.wit >= 5 &&
-          state.stats.hearts >= 4 &&
+          state.stats.wit >= 7 &&
+          state.stats.hearts >= 6 &&
           canRecruitCrew(state, "ligeia"),
         outcome: {
           next: "ci04",
@@ -2034,7 +2223,7 @@ const SCENES: Record<string, Scene> = {
         label: "賭船能穿越卡律布狄斯",
         detail: "把所有人的命押在你的判斷上。",
         outcome: (state) =>
-          state.stats.wit >= 5
+          state.stats.wit >= 7
             ? {
                 next: "s14",
                 delta: { hearts: 1, wrath: 1 },
@@ -2052,8 +2241,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "沿歌聲揭露的第三道潮流航行",
         detail: "走一條連怪物也沒有看守的窄路。",
-        requires: (state) => hasItem(state, "sirenScore") && state.stats.wit >= 5,
-        requirement: "需要潮圖與智謀 5",
+        requires: (state) => hasItem(state, "sirenScore") && state.stats.wit >= 7,
+        requirement: "需要潮圖與智謀 7",
         outcome: {
           next: "s14",
           delta: { wit: 1, wrath: -1 },
@@ -2109,7 +2298,7 @@ const SCENES: Record<string, Scene> = {
         label: "執行禁令，平分最後口糧",
         detail: "讓每個人一起挨餓，也一起負責。",
         outcome: (state) =>
-          state.stats.hearts >= 4
+          state.stats.hearts >= 6
             ? {
                 next: "s17",
                 delta: { hearts: 1, wrath: -1 },
@@ -2140,8 +2329,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "拆帆收雨，在潮池困魚",
         detail: "不碰神的牛，向風暴討一頓飯。",
-        requires: (state) => state.stats.wit >= 5,
-        requirement: "需要智謀 5",
+        requires: (state) => state.stats.wit >= 7,
+        requirement: "需要智謀 7",
         outcome: {
           next: "s17",
           delta: { wit: 1, wrath: -1 },
@@ -2172,7 +2361,7 @@ const SCENES: Record<string, Scene> = {
         label: "丟棄貨物，逐一救起同伴",
         detail: "讓船更輕，讓責任更重。",
         outcome: (state) =>
-          state.stats.hearts >= 5 && state.stats.wrath <= 4
+          state.stats.hearts >= 7 && state.stats.wrath <= 5
             ? {
                 next: "s17",
                 delta: { hearts: 1 },
@@ -2216,7 +2405,7 @@ const SCENES: Record<string, Scene> = {
         label: "對著暴風挑戰海神",
         detail: "如果浪要你的命，至少讓它知道你沒有低頭。",
         outcome: (state) =>
-          state.stats.wrath >= 5
+          state.stats.wrath >= 7
             ? {
                 next: "e4",
                 delta: { wrath: 1 },
@@ -2384,7 +2573,7 @@ const SCENES: Record<string, Scene> = {
         tag: "特殊招募",
         visible: (state) =>
           (Boolean(state.flags.fleetHome) || hasItem(state, "namesMast")) &&
-          state.stats.hearts >= 5 &&
+          state.stats.hearts >= 7 &&
           canRecruitCrew(state, "nausithous"),
         outcome: {
           next: "s18",
@@ -2395,6 +2584,21 @@ const SCENES: Record<string, Scene> = {
             { type: "item", itemId: "phaeacianSeal", amount: 1 },
           ],
           result: "瑙西托奧斯沒有要求你交出船長的位置，只要求分擔下一次夜航。返鄉船多了一雙讀風的眼睛。",
+        },
+      },
+      {
+        label: "邀納烏西卡以費埃克斯使者身分同行",
+        detail: "她救過一個無名漂流者；現在要親眼確認那個人如何回到自己的名字。",
+        tag: "特殊招募",
+        triggeredBy: "nausicaa",
+        visible: (state) =>
+          state.stats.hearts >= 7 && canRecruitCrew(state, "nausicaa"),
+        outcome: {
+          next: "s18",
+          delta: { hearts: 2 },
+          flags: ["nausicaaAboard"],
+          effects: [{ type: "recruit", crewId: "nausicaa" }],
+          result: "納烏西卡沒有帶侍從，只帶一卷白帆與自己的名字。她說，使者也應看見英雄故事抵岸後留下什麼。",
         },
       },
     ],
@@ -2543,6 +2747,21 @@ const SCENES: Record<string, Scene> = {
           delta: { hearts: 1 },
           flags: ["crewLetter"],
           result: "有人寫忠告，有人寫控訴，也有人只畫一支槳。信被縫進帆布，等待比你先抵達。",
+        },
+      },
+      {
+        label: "循著新繩追上兒子的船，請他並肩完成返鄉",
+        detail: "不是召回一名繼承人，而是邀請另一位已經出過海的船長。",
+        tag: "特殊招募",
+        triggeredBy: "telemachus",
+        visible: (state) =>
+          state.stats.hearts >= 6 && canRecruitCrew(state, "telemachus"),
+        outcome: {
+          next: "py04",
+          delta: { hearts: 2, wit: 1 },
+          flags: ["telemachusAboard", "fatherMeetsSonAtSea"],
+          effects: [{ type: "recruit", crewId: "telemachus" }],
+          result: "黎明前，一面年輕的帆沿著你的信折返。忒勒馬科斯沒有叫你父親，只把自己的槳扣進空位。",
         },
       },
     ],
@@ -2706,6 +2925,56 @@ const SCENES: Record<string, Scene> = {
         },
       },
       {
+        label: "把一支空槳交給忒勒馬科斯，邀他以船員而非兒子同行",
+        detail: "讓他先用自己的判斷看過伊薩卡外礁，再一起決定如何回家。",
+        tag: "特殊招募",
+        triggeredBy: "telemachus",
+        visible: (state) =>
+          state.stats.hearts >= 6 && canRecruitCrew(state, "telemachus"),
+        outcome: {
+          next: "s19",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["telemachusAboard", "sonJoinsAtIthaca"],
+          effects: [{ type: "recruit", crewId: "telemachus" }],
+          result: "忒勒馬科斯沒有先叫你父親。他檢查槳葉、問清換哨，然後以自己的名字踏進船員區。",
+        },
+      },
+      {
+        label: "接受納烏西卡的請求，讓護航船長瑙西托奧斯也加入",
+        detail: "使者與船長不必被王室航線拆開；讓費埃克斯人的兩種聲音都留在船上。",
+        tag: "特殊招募",
+        triggeredBy: "nausithous",
+        visible: (state) =>
+          hasCrew(state, "nausicaa") && canRecruitCrew(state, "nausithous"),
+        outcome: (state) => ({
+          next: "s19",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["phaeacianCrew", "phaeacianPairReunited"],
+          effects: [
+            { type: "recruit", crewId: "nausithous" },
+            ...(hasItem(state, "phaeacianSeal")
+              ? []
+              : ([{ type: "item", itemId: "phaeacianSeal", amount: 1 }] satisfies FleetEffect[])),
+          ],
+          result: "瑙西托奧斯把護航船交給副手，自己帶著兩島印記登上黑船。納烏西卡沒有替他決定，只替他留了一只空杯。",
+        }),
+      },
+      {
+        label: "接受瑙西托奧斯的建議，邀納烏西卡以獨立使者身分加入",
+        detail: "領航能送英雄回家，使者則要親眼看見英雄如何處理抵岸後的權力。",
+        tag: "特殊招募",
+        triggeredBy: "nausicaa",
+        visible: (state) =>
+          hasCrew(state, "nausithous") && canRecruitCrew(state, "nausicaa"),
+        outcome: {
+          next: "s19",
+          delta: { hearts: 2 },
+          flags: ["nausicaaAboard", "phaeacianPairReunited"],
+          effects: [{ type: "recruit", crewId: "nausicaa" }],
+          result: "納烏西卡把白帆從護航船移到黑船，拒絕侍從與嫁妝。她只帶著自己的表決權登船。",
+        },
+      },
+      {
         label: "在大門前升起特洛伊戰旗",
         detail: "讓占據你家的人知道，戰爭回來了。",
         outcome: {
@@ -2754,8 +3023,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "說出橄欖木婚床的秘密",
         detail: "只讓佩涅洛佩聽見一個不可能偽造的記憶。",
-        requires: (state) => state.stats.wit >= 4,
-        requirement: "需要智謀 4",
+        requires: (state) => state.stats.wit >= 6,
+        requirement: "需要智謀 6",
         outcome: {
           next: "s21",
           delta: { hearts: 1, wrath: -1 },
@@ -2864,8 +3133,8 @@ const SCENES: Record<string, Scene> = {
       {
         label: "比試前鎖門並移走敵人的武器",
         detail: "讓表演只剩一個可能的結局。",
-        requires: (state) => state.stats.wit >= 5,
-        requirement: "需要智謀 5",
+        requires: (state) => state.stats.wit >= 7,
+        requirement: "需要智謀 7",
         outcome: {
           next: "s23",
           delta: { wit: 1, wrath: -1 },
@@ -2958,9 +3227,9 @@ const SCENES: Record<string, Scene> = {
               (state.flags.agamemnonLesson &&
                 (state.flags.palaceEvacuated || hasCrew(state, "cassandra")))) &&
             aboardCrew(state).length >= 3 &&
-            state.stats.wit >= 5 &&
-            state.stats.hearts >= 5 &&
-            state.stats.wrath <= 3
+            state.stats.wit >= 7 &&
+            state.stats.hearts >= 7 &&
+            state.stats.wrath <= 4
           ) {
             return {
               next: "e5",
@@ -2968,7 +3237,7 @@ const SCENES: Record<string, Scene> = {
               result: "倖存者走上前作證。你放下弓，伊薩卡第一次不是靠一個人的命令運轉。",
             };
           }
-          if (state.stats.wit >= 4 && state.stats.wrath <= 4) {
+          if (state.stats.wit >= 6 && state.stats.wrath <= 5) {
             return {
               next: "e1",
               delta: { hearts: 1, wrath: -1 },
@@ -2986,7 +3255,7 @@ const SCENES: Record<string, Scene> = {
         label: "只處決主謀，赦免受脅迫者",
         detail: "讓正義留下邊界，也留下見證者。",
         outcome: (state) =>
-          state.stats.hearts >= 4 && state.stats.wrath <= 4
+          state.stats.hearts >= 6 && state.stats.wrath <= 5
             ? {
                 next: "e1",
                 delta: { hearts: 1, wrath: -1 },
@@ -2997,6 +3266,779 @@ const SCENES: Record<string, Scene> = {
                 delta: { wrath: 1 },
                 result: "沒有人相信赦免會持續。第一個人逃跑時，弓弦又響了。",
               },
+      },
+    ],
+  },
+  ce01: {
+    art: {
+      file: "islands.png",
+      caption: "第一雙踩進陌生沙地的腳停在浪線前，等全船決定勇敢是否必須孤獨。",
+      sigil: "疑",
+      focal: "11% 41%",
+    },
+    index: 2,
+    chapter: "船員岔歌｜斥候",
+    location: "無名潮灘",
+    title: "第一個上岸的人",
+    triggeredBy: "polites",
+    body: [
+      "波呂忒斯照例先踏下舷梯，卻沒有立刻往林子走。他問：第一個人必須永遠獨自承擔看不見的危險嗎？",
+      "年輕的埃爾佩諾已經把安全繩纏上腰，其他人則在等你把習慣變成命令。",
+    ],
+    choices: [
+      {
+        label: "讓波呂忒斯決定同行者與登岸次序",
+        detail: "斥候最清楚自己的風險，也應有權決定誰替他看背後。",
+        triggeredBy: "polites",
+        outcome: {
+          next: "s03",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["shoreTeam", "crewEventPolites"],
+          result: "波呂忒斯選了埃爾佩諾。兩條腳印並排進入林中，安全繩第一次不是用來把一個人拖回來。",
+        },
+      },
+      {
+        label: "命他獨自追蹤公羊足跡",
+        detail: "一個人的腳步更輕，情報也不會被爭論拖慢。",
+        triggeredBy: "polites",
+        outcome: {
+          next: "s03",
+          delta: { wit: 2, hearts: -1 },
+          flags: ["politesRamTrail", "crewEventPolites"],
+          result: "他帶回完整足跡，也帶回一種新的沉默：每個人都知道，下次被派出去的仍可能只有一個名字。",
+        },
+      },
+    ],
+  },
+  ce02: {
+    art: {
+      file: "departure.png",
+      caption: "兩隻手在同一輪黑潮上交接舵柄，星光替尚未相識的人留下空位。",
+      sigil: "舵夜",
+      focal: "15% 58%",
+    },
+    index: 3,
+    chapter: "船員岔歌｜舵手",
+    location: "無星外海",
+    title: "舵輪以外的星",
+    triggeredBy: "perimedes",
+    body: [
+      "佩里梅德斯連守三夜，仍不肯把舵交給只看得懂星圖的人。他說，浪的重量比王的時程更早知道風暴。",
+      "你可以讓一名舵手獨自正確，也可以讓他的判斷成為全船能共享的技藝。",
+    ],
+    choices: [
+      {
+        label: "陪他守完夜，要求把暗流讀法教給下一名舵手",
+        detail: "真正可靠的判斷，不該只活在一雙手裡。",
+        triggeredBy: "perimedes",
+        outcome: {
+          next: "s04",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["sharedNightHelm", "crewEventPerimedes"],
+          result: "你們在舵邊留下一只空杯，等未來另一名讀浪者加入。佩里梅德斯第一次在換哨後真正睡著。",
+        },
+      },
+      {
+        label: "命他把所有浪重換算成最快航速",
+        detail: "舵手提供判斷，王決定船願意為時間付出多少。",
+        triggeredBy: "perimedes",
+        outcome: {
+          next: "s04",
+          delta: { wit: 2, hearts: -1 },
+          flags: ["perimedesOverruled", "crewEventPerimedes"],
+          result: "航速確實提高。佩里梅德斯沒有反駁，只在舵柄上刻下每一次被命令忽略的暗流。",
+        },
+      },
+    ],
+  },
+  ce03: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "最後一杯酒在斷桅影下晃動，年輕水手笑得像屋頂永遠不會抵達地面。",
+      sigil: "醉桅",
+      focal: "19% 44%",
+    },
+    index: 4,
+    chapter: "船員岔歌｜桅手",
+    location: "斷桅下層",
+    title: "最年輕的杯",
+    triggeredBy: "elpenor",
+    body: [
+      "埃爾佩諾用笑聲掩飾手抖。他總是最先爬上斷桅，也總在下來後把恐懼倒進酒裡。",
+      "今夜他把杯舉向你，問英雄是否准許最年輕的人承認自己害怕。",
+    ],
+    choices: [
+      {
+        label: "撤走酒杯，替他的睡位綁上安全索",
+        detail: "照顧不是羞辱；讓活著醒來成為值夜規則。",
+        triggeredBy: "elpenor",
+        outcome: {
+          next: "s05",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["elpenorSecured", "crewEventElpenor"],
+          result: "埃爾佩諾抱怨繩結太緊，卻在入睡前偷偷再檢查一次。全船從此替疲憊者留下第二道結。",
+        },
+      },
+      {
+        label: "與他喝完最後一杯，不問明晨",
+        detail: "讓恐懼今晚有出口，即使出口可能通往更高的屋頂。",
+        triggeredBy: "elpenor",
+        outcome: {
+          next: "s05",
+          delta: { hearts: 2, wrath: 1 },
+          flags: ["elpenorLastCup", "crewEventElpenor"],
+          result: "笑聲持續到換哨。沒有人再嘲笑他的害怕，但也沒有人記得替醉倒的少年扣上安全繩。",
+        },
+      },
+    ],
+  },
+  ce04: {
+    art: {
+      file: "monsters.png",
+      caption: "弓弦一端指向敵人，另一端繫著落水者；弓手必須決定箭首先是武器還是繩索。",
+      sigil: "弦",
+      focal: "23% 55%",
+    },
+    index: 6,
+    chapter: "船員岔歌｜弓手",
+    location: "搖晃的箭架",
+    title: "最後一支箭",
+    triggeredBy: "antiphus",
+    body: [
+      "安提福斯只剩一束完整弓弦。他能把它做成射穿怪物眼窩的重弓，也能做成把落水者拖回甲板的箭索。",
+      "兩種選擇都會救人，只是決定誰必須先成為敵人。",
+    ],
+    choices: [
+      {
+        label: "把弓改成救生箭索",
+        detail: "讓第一支射出的箭永遠朝向需要回來的人。",
+        triggeredBy: "antiphus",
+        outcome: {
+          next: "s07",
+          delta: { wit: 1, hearts: 2 },
+          flags: ["antiphusHomeArrow", "crewEventAntiphus"],
+          result: "箭頭被磨平，繫上細索。安提福斯試射時把一只空桶從浪裡拖回，甲板響起真正放心的笑聲。",
+        },
+      },
+      {
+        label: "製作能釘進巨怪骨縫的倒鉤箭",
+        detail: "海上沒有城牆，怪物本身就是必須被打開的門。",
+        triggeredBy: "antiphus",
+        outcome: {
+          next: "s07",
+          delta: { wit: 1, wrath: 2 },
+          flags: ["antiphusBarbedArrow", "crewEventAntiphus"],
+          result: "倒鉤在火裡變紅。安提福斯說這支箭只射怪物，但沒有人問誰有權先把對方叫作怪物。",
+        },
+      },
+    ],
+  },
+  ce05: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "副手把一塊停槳木牌放在王的航圖上，反對第一次有了能被全船看見的形狀。",
+      sigil: "異",
+      focal: "27% 42%",
+    },
+    index: 7,
+    chapter: "船員岔歌｜副手",
+    location: "公開航圖桌",
+    title: "反對席",
+    triggeredBy: "eurylocus",
+    body: [
+      "歐律洛科斯不要求成為船長，只要求在所有人都看見危險時，有一個人能讓槳停下一刻。",
+      "那一刻可能救船，也可能讓命令在最需要速度時裂成兩半。",
+    ],
+    choices: [
+      {
+        label: "給副手一次公開停槳否決權",
+        detail: "反對不再靠耳語；任何人都能看見誰叫停，又為何叫停。",
+        triggeredBy: "eurylocus",
+        outcome: {
+          next: "s08",
+          delta: { hearts: 2, wit: -1 },
+          flags: ["eurylocusVeto", "crewEventEurylocus"],
+          result: "停槳木牌被掛上主桅。歐律巴忒斯在航海誌替它留下一整頁，兩人的目光在墨跡上停得比必要更久。",
+        },
+      },
+      {
+        label: "公開航線，但保留船長最後命令權",
+        detail: "讓質疑進入會議，卻不讓會議奪走風暴裡唯一的舵。",
+        triggeredBy: "eurylocus",
+        outcome: {
+          next: "s08",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["eurylocusBriefed", "crewEventEurylocus"],
+          result: "每個人都能讀航圖，最後的命令仍由你下。副手接受規則，也讓全船知道接受不是沉默。",
+        },
+      },
+    ],
+  },
+  ce06: {
+    art: {
+      file: "agamemnon.png",
+      caption: "傳令者把互相矛盾的命令攤在同一頁，墨水比任何王旗都更難否認。",
+      sigil: "墨",
+      focal: "32% 59%",
+    },
+    index: 9,
+    chapter: "船員岔歌｜傳令者",
+    location: "航海誌桌",
+    title: "誰改寫命令",
+    triggeredBy: "eurybates",
+    body: [
+      "歐律巴忒斯保存了你每一道互相矛盾的命令：救人與趕路、誠實與傳說、返鄉與復仇。",
+      "他問這本航海誌屬於王，還是屬於替命令付出代價的人。",
+    ],
+    choices: [
+      {
+        label: "向全船朗讀未經刪改的命令簿",
+        detail: "讓錯誤也成為共同記憶，而不是船長私下承受的版本。",
+        triggeredBy: "eurybates",
+        outcome: {
+          next: "s10",
+          delta: { wit: 1, hearts: 2 },
+          flags: ["ordersShared", "crewEventEurybates"],
+          result: "他讀到歐律洛科斯曾反對的那一頁時，副手替他扶住被風掀起的紙角。兩人沒有鬆手。",
+        },
+      },
+      {
+        label: "封存為船長私人紀錄",
+        detail: "錯誤可以教你，但不必在每次換哨時重新審判整艘船。",
+        triggeredBy: "eurybates",
+        outcome: {
+          next: "s10",
+          delta: { wit: 2, hearts: -1 },
+          flags: ["ordersSealed", "crewEventEurybates"],
+          result: "蠟封落下。航海誌沒有消失，只是從此每個人都必須猜測哪一頁仍被允許存在。",
+        },
+      },
+    ],
+  },
+  ce07: {
+    art: {
+      file: "islands.png",
+      caption: "白蓮藥在兩只傷杯之間冒煙，醫者拒絕先問哪一邊曾經向船投石。",
+      sigil: "鹽夢",
+      focal: "39% 53%",
+    },
+    index: 8,
+    chapter: "船員岔歌｜醫者",
+    location: "臨時醫艙",
+    title: "醫者不問旗幟",
+    triggeredBy: "ianthe",
+    body: [
+      "伊安瑟把最後一劑白蓮苦鹽分在兩只杯裡，一杯給自己人，一杯給剛才還在岸上投石的俘虜。",
+      "她只問誰的呼吸先停，船員卻要求她先回答誰配得上被救。",
+    ],
+    choices: [
+      {
+        label: "讓她依傷勢救治，不分敵我",
+        detail: "醫艙不是戰場的延長；最危急的人先喝藥。",
+        triggeredBy: "ianthe",
+        outcome: {
+          next: "s09",
+          delta: { hearts: 2, wrath: -1 },
+          flags: ["iantheCrewRemedy", "crewEventIanthe"],
+          result: "兩只杯同時見底。沒有人因此原諒敵人，但全船第一次知道，自己倒下時不必先證明忠誠。",
+        },
+      },
+      {
+        label: "若卡珊德拉在船，讓預言決定誰必須先被救",
+        detail: "把醫者看見的傷口，與先見者看見的明日放在同一張床邊。",
+        triggeredBy: "ianthe",
+        visible: (state) => hasCrew(state, "cassandra"),
+        outcome: {
+          next: "s09",
+          delta: { wit: 1, hearts: 2, wrath: -1 },
+          flags: ["healerTrustedProphet", "crewEventIanthe"],
+          result: "卡珊德拉沒有指定誰該放棄，只指出哪一個傷口會在天亮前惡化。伊安瑟握住她的手，像終於有人相信預言可以用來救人。",
+        },
+      },
+      {
+        label: "保留完整藥劑給下一場災難",
+        detail: "現在的兩個傷者，也許不如明天整艘船重要。",
+        triggeredBy: "ianthe",
+        outcome: {
+          next: "s09",
+          delta: { wit: 2, hearts: -2 },
+          flags: ["iantheReserve", "crewEventIanthe"],
+          result: "藥瓶重新封好。你保住了明日，醫艙裡的每一道呼吸卻都開始計算自己是否只是今日。",
+        },
+      },
+    ],
+  },
+  ce08: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "灰眼航士的影子在月下展開梟翼，凡人的名字只剩最後一次被相信的機會。",
+      sigil: "梟",
+      focal: "44% 57%",
+    },
+    index: 15,
+    chapter: "船員岔歌｜灰眼",
+    location: "月下主桅",
+    title: "門忒斯的真名",
+    triggeredBy: "mentes",
+    body: [
+      "門忒斯的影子在月下不是人的形狀。她承認雅典娜一直借用這個名字，卻說在你的船上，她第一次必須聽完凡人的反對。",
+      "你可以要求女神繼續作一名船員，也可以重新把甲板變成祭壇。",
+    ],
+    choices: [
+      {
+        label: "請她保留凡人名字，坐在公開質疑席",
+        detail: "智慧若不接受反對，只是另一種神諭。",
+        triggeredBy: "mentes",
+        outcome: {
+          next: "s16",
+          delta: { wit: 2, hearts: 1 },
+          flags: ["mentesKeepsName", "greyCouncil", "crewEventMentes"],
+          result: "梟翼收回人的影子。門忒斯在歐律洛科斯旁留下自己的短刀，表示今天她提出的也只是意見。",
+        },
+      },
+      {
+        label: "向雅典娜行禮，請女神直接指出唯一正途",
+        detail: "凡人的爭論已經付出太多，讓神的眼睛替船做一次決定。",
+        triggeredBy: "mentes",
+        outcome: {
+          next: "s16",
+          delta: { wit: 2, hearts: -1, wrath: -2 },
+          flags: ["mentesRevealed", "crewEventMentes"],
+          result: "所有人跪下時，航線變得清楚。只有門忒斯看著空出的質疑席，像一位剛失去同伴的女神。",
+        },
+      },
+    ],
+  },
+  ce09: {
+    art: {
+      file: "agamemnon.png",
+      caption: "阿基里斯的長槍橫在年輕人的膝上，槍尖映出被父輩故事省略的每張臉。",
+      sigil: "槍",
+      focal: "49% 60%",
+    },
+    index: 3,
+    chapter: "船員岔歌｜槍之子",
+    location: "盟王船尾",
+    title: "父親的長槍",
+    triggeredBy: "neoptolemus",
+    body: [
+      "涅俄普托勒摩斯睡覺也抱著父親的長槍。他說若放下它，所有人就只會記得阿基里斯，而忘記兒子也曾攻破一座城。",
+      "卡珊德拉看著槍尖，記得的卻是另一群人的名字。",
+    ],
+    choices: [
+      {
+        label: "把長槍交由全船規則封存，只在共同表決後取用",
+        detail: "讓力量留下，但不再只聽從血統。",
+        triggeredBy: "neoptolemus",
+        outcome: {
+          next: "ag04",
+          delta: { hearts: 2, wrath: -1 },
+          flags: ["spearUnderLaw", "crewEventNeoptolemus"],
+          result: "長槍被綁進公共武器架。年輕人整夜沒有睡，天亮時卻第一次用自己的名字簽下值勤表。",
+        },
+      },
+      {
+        label: "允許他向下一個怪物單挑，贏回自己的傳說",
+        detail: "有些年輕人必須先走出父親的影子，才學得會收起武器。",
+        triggeredBy: "neoptolemus",
+        outcome: {
+          next: "ag04",
+          delta: { hearts: -1, wrath: 2 },
+          flags: ["spearChallenge", "crewEventNeoptolemus"],
+          result: "他把槍尖磨得發亮。全船得到一名急著證明自己的戰士，也得到下一場衝突最危險的第一步。",
+        },
+      },
+      {
+        label: "讓卡珊德拉念出這支槍下的特洛伊人",
+        detail: "若他要繼承武器，也必須繼承武器留下的名字。",
+        triggeredBy: "neoptolemus",
+        visible: (state) => hasCrew(state, "cassandra"),
+        outcome: {
+          next: "ag04",
+          delta: { hearts: 1, wrath: -2 },
+          flags: ["trojanReckoning", "crewEventNeoptolemus"],
+          result: "名字念到天亮。涅俄普托勒摩斯沒有丟掉長槍，只在槍桿刻下第一個不是希臘人的名字。",
+        },
+      },
+    ],
+  },
+  ce10: {
+    art: {
+      file: "homecoming.png",
+      caption: "白帆披在公主肩上，不像嫁衣，更像一面由她自己決定方向的船旗。",
+      sigil: "白帆",
+      focal: "53% 47%",
+    },
+    index: 18,
+    chapter: "船員岔歌｜使者",
+    location: "費埃克斯返鄉船",
+    title: "白帆不屬於嫁妝",
+    triggeredBy: "nausicaa",
+    body: [
+      "水手仍以公主稱呼納烏西卡，並猜測她會被嫁給哪一座島。她把白披巾繫上桅杆，說自己登船不是為了成為任何盟約的獎品。",
+      "使者若沒有決定航向的權利，只是會說話的貨物。",
+    ],
+    choices: [
+      {
+        label: "給她一票真正的航線表決權",
+        detail: "讓兩座島的關係從一名能拒絕的使者開始。",
+        triggeredBy: "nausicaa",
+        outcome: (state) => ({
+          next: afterPhaeacianCrewEvent(state),
+          delta: { hearts: 2, wit: 1 },
+          flags: ["nausicaaVoice", "crewEventNausicaa"],
+          result: "她把白帆移到航圖旁。若忒勒馬科斯仍在海上，這會是他第一次遇見一個不需要被英雄拯救的同齡人。",
+        }),
+      },
+      {
+        label: "維持使節身分，只讓她見證而不參與命令",
+        detail: "政治需要清楚邊界，船的風險也不該由訪客承擔。",
+        triggeredBy: "nausicaa",
+        outcome: (state) => ({
+          next: afterPhaeacianCrewEvent(state),
+          delta: { wit: 1, hearts: -1 },
+          flags: ["islandEnvoy", "crewEventNausicaa"],
+          result: "她接受座位，卻把白帆從桅杆取下。兩座島仍有使者，只是甲板少了一個願意留下的聲音。",
+        }),
+      },
+    ],
+  },
+  ce11: {
+    art: {
+      file: "pylos-oar.png",
+      caption: "父子各握一支槳，兩道槳痕第一次平行，而不是一前一後追逐同一個名字。",
+      sigil: "父子",
+      focal: "57% 55%",
+    },
+    index: 17,
+    chapter: "船員岔歌｜兒子",
+    location: "兩船相接的舷板",
+    title: "兩位船長",
+    triggeredBy: "telemachus",
+    body: [
+      "忒勒馬科斯已經帶過自己的船。他願意同行，卻不願把二十年學會的判斷重新交回父親手裡。",
+      "你可以得到一名服從的兒子，或一位可能公開反對你的年輕船長。",
+    ],
+    choices: [
+      {
+        label: "讓他自己選擇談判或戰鬥，並主持一次換哨",
+        detail: "承認兒子不是返鄉獎賞，而是另一段已經開始的奧德賽。",
+        triggeredBy: "telemachus",
+        outcome: (state) => ({
+          next: state.flags.sonJoinsAtIthaca ? "s19" : "py04",
+          delta: { wit: 1, hearts: 2, wrath: -1 },
+          flags: ["sonOwnChoice", "crewEventTelemachus"],
+          result: "他下的第一道命令與你不同，船仍安全轉向。納烏西卡若在甲板上，笑的是他敢於不同，而不是他是王子。",
+        }),
+      },
+      {
+        label: "要求他先學會服從父親，再談自己的船",
+        detail: "兩個船長只能有一個舵，尤其在宮門已近時。",
+        triggeredBy: "telemachus",
+        outcome: (state) => ({
+          next: state.flags.sonJoinsAtIthaca ? "s19" : "py04",
+          delta: { wit: 1, hearts: -2, wrath: 1 },
+          flags: ["sonShielded", "crewEventTelemachus"],
+          result: "他交出槳，卻沒有叫你父親。你得到一名可靠戰士，也把重逢推遲到戰爭之後。",
+        }),
+      },
+    ],
+  },
+  ce12: {
+    art: {
+      file: "homecoming.png",
+      caption: "兩名舵手在同一張礁圖上落筆，墨線於夜潮交會，沒有人急著把手移開。",
+      sigil: "雙舵",
+      focal: "65% 57%",
+    },
+    index: 18,
+    chapter: "船員岔歌｜領航",
+    location: "伊薩卡外礁",
+    title: "第二隻手在舵",
+    triggeredBy: "nausithous",
+    body: [
+      "瑙西托奧斯從不追問旅人的舊名，佩里梅德斯則從不相信沒有共同校驗的航線。兩人為同一塊伊薩卡暗礁爭到深夜。",
+      "爭論結束後，他們仍站得很近，像舵輪本來就需要兩雙手。",
+    ],
+    choices: [
+      {
+        label: "讓兩名舵手共同畫完礁圖並輪值夜航",
+        detail: "默契不是讓一人退讓，而是讓兩種判斷都留在船上。",
+        triggeredBy: "nausithous",
+        visible: (state) => hasCrew(state, "perimedes"),
+        outcome: (state) => ({
+          next: afterPhaeacianCrewEvent(state),
+          delta: { wit: 2, hearts: 1 },
+          flags: ["nausithousReefMap", "crewEventNausithous"],
+          result: "兩條墨線合成一條安全水道。換哨鐘響後，誰也沒有先離開舵邊。",
+        }),
+      },
+      {
+        label: "保留費埃克斯人的單獨領航權",
+        detail: "最後一段路需要清楚責任，不需要兩個人同時修正彼此。",
+        triggeredBy: "nausithous",
+        outcome: (state) => ({
+          next: afterPhaeacianCrewEvent(state),
+          delta: { wit: 1, hearts: -1 },
+          flags: ["nausithousGuestOnly", "crewEventNausithous"],
+          result: "礁圖只剩一種筆跡。船安全前進，佩里梅德斯卻把自己的夜哨換到了另一端。",
+        }),
+      },
+    ],
+  },
+  op01: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "女巫的禁誓與賽蓮的潮歌纏成一道雙色聲浪，整艘船都在等待誰先領唱。",
+      sigil: "合歌",
+      focal: "73% 44%",
+    },
+    index: 12,
+    chapter: "多人事件｜禁誓和聲",
+    location: "白骨海峽外緣",
+    title: "誰領唱禁歌",
+    body: [
+      "瑟西的禁誓能把歌聲鎖在安全音域，利姬亞卻說只有放開一段旋律，才能讀出前方暗潮。",
+      "兩名特殊船員都不可取代；你只能派一人主導，讓另一人承擔退讓。",
+    ],
+    choices: [
+      {
+        kind: "dispatch",
+        id: "dispatch-forbidden-harmony",
+        prompt: "派誰主導禁誓潮歌？",
+        detail: "同一首歌只能先服從一種力量；結果會改變兩人的關係。",
+        options: [
+          {
+            label: "派遣瑟西｜以禁誓鎖住每一個危險音程",
+            detail: "安全優先，讓女巫決定哪些歌聲可以存在。",
+            triggeredBy: "circe",
+            outcome: {
+              next: "s13",
+              delta: { wit: 2, wrath: 1 },
+              flags: ["witchLeadsDuet", "forbiddenDuet"],
+              result: "瑟西的咒線收緊歌聲。利姬亞失去一段自由，卻在最後一個安全音上與女巫維持了過久的和聲。",
+            },
+          },
+          {
+            label: "派遣利姬亞｜讓潮歌先找到暗流，再由咒語收束",
+            detail: "相信歌者能在誘惑成形以前讀完海。",
+            triggeredBy: "ligeia",
+            outcome: {
+              next: "s13",
+              delta: { hearts: 2, wrath: -1 },
+              flags: ["sirenLeadsDuet", "forbiddenDuet"],
+              result: "利姬亞放開第一段旋律，瑟西在她身後逐音封印。兩人爭到最後，手指卻仍停在同一條咒線上。",
+            },
+          },
+          {
+            label: "派遣歐律洛科斯｜讓凡人記錄並監督每個音節",
+            detail: "把魔法與歌聲都交給公開規則制衡。",
+            triggeredBy: "eurylocus",
+            visible: (state) => hasCrew(state, "eurylocus"),
+            outcome: {
+              next: "s13",
+              delta: { wit: 1, hearts: 1 },
+              flags: ["publicRefrain"],
+              result: "副手逐句喊停、逐句放行。合奏失去私密，卻讓每名水手都學會如何在歌聲裡保留自己的名字。",
+            },
+          },
+        ],
+      },
+    ],
+  },
+  op02: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "先見者的紅線與變形者的綠潮交疊，兩種真相在船首爭奪同一個明日。",
+      sigil: "雙兆",
+      focal: "79% 55%",
+    },
+    index: 9,
+    chapter: "多人事件｜兩種預言",
+    location: "法羅斯返航線",
+    title: "必然與變化",
+    body: [
+      "卡珊德拉看見必然撞上的無標礁，伊多忒亞則看見海能變成一條從未存在的暗流。",
+      "兩種預言都真，卻不能同時掌舵。你必須派一人把自己的真相變成全船的航線。",
+    ],
+    choices: [
+      {
+        kind: "dispatch",
+        id: "dispatch-two-prophecies",
+        prompt: "派誰替全船讀出下一段海？",
+        detail: "先見者相信必然，海神之女相信一切仍能變形。",
+        options: [
+          {
+            label: "派遣卡珊德拉｜公開說出最壞的撞礁時刻",
+            detail: "讓所有人先接受代價，再精確避開它。",
+            triggeredBy: "cassandra",
+            outcome: {
+              next: "s09",
+              delta: { wit: 2, hearts: 1, wrath: -1 },
+              flags: ["cassandraBearing", "joinedProphecy"],
+              result: "這一次，全船在預言發生以前就相信她。槳手依照最壞時刻停槳，礁石從船底無聲掠過。",
+            },
+          },
+          {
+            label: "派遣伊多忒亞｜變成海鳥，找出尚未定形的潮口",
+            detail: "不避開命運，而是在它凝固前改變海。",
+            triggeredBy: "eidothea",
+            outcome: {
+              next: "s09",
+              delta: { wit: 2, hearts: -1, wrath: 1 },
+              flags: ["eidotheaBearing", "joinedProphecy"],
+              result: "伊多忒亞化鳥、化魚、化成一道白浪。卡珊德拉的礁石仍在，船卻從昨天沒有的水道穿過。",
+            },
+          },
+          {
+            label: "派遣門忒斯｜逼兩種預言在公開航圖上互相證明",
+            detail: "讓神祕失去特權，只留下能被所有人重複的判斷。",
+            triggeredBy: "mentes",
+            visible: (state) => hasCrew(state, "mentes"),
+            outcome: {
+              next: "s09",
+              delta: { wit: 2, hearts: 2 },
+              flags: ["prophecyCouncil", "joinedProphecy"],
+              result: "門忒斯把兩人的預言拆成水深、風向與時刻。神諭第一次變成每名槳手都能指出錯誤的航圖。",
+            },
+          },
+        ],
+      },
+    ],
+  },
+  op03: {
+    art: {
+      file: "giant-hunger.png",
+      caption: "獨眼巨人踏進百口食人巨魔的石陣，兩種龐大在船員頭頂撞成一場活著的山崩。",
+      sigil: "巨鬥",
+      focal: "84% 48%",
+    },
+    index: 8,
+    chapter: "派遣衝突｜巨怪港",
+    location: "萊斯特律戈涅斯出口",
+    title: "獨眼對百口",
+    body: [
+      "港口最後一條水道被食人巨魔之王堵住。波呂斐摩斯砸著胸口要求正面對決，涅俄普托勒摩斯則把父親的長槍指向巨魔咽喉。",
+      "你也可以派先見者找出不必贏得決鬥的出口。每一名船員會把自己的過去帶進任務。",
+    ],
+    choices: [
+      {
+        kind: "dispatch",
+        id: "dispatch-laestrygonian-breakout",
+        prompt: "派誰替黑船奪回出口？",
+        detail: "人物先前獲得的信任、裝備與約束，會改變這場任務的代價。",
+        options: [
+          {
+            label: "派遣波呂斐摩斯｜讓獨眼巨人迎戰食人巨魔之王",
+            detail: "以同等龐大的力量，替船員扛下落石與百口。",
+            triggeredBy: "polyphemus",
+            visible: (state) => hasCrew(state, "polyphemus"),
+            outcome: (state) =>
+              state.flags.giantGuard || state.flags.giantFed
+                ? {
+                    next: "s09",
+                    delta: { hearts: 2, wrath: 2 },
+                    flags: ["cyclopsVsOgreVictory"],
+                    result: "波呂斐摩斯撞進石陣，用一隻眼盯住百張嘴。他把食人巨魔之王摔進港牆，黑船從兩座巨大的身影之間衝出。",
+                  }
+                : {
+                    next: "s09",
+                    delta: { hearts: -1, wrath: 2 },
+                    flags: ["cyclopsVsOgreStalemate"],
+                    effects: [{ type: "casualties", count: 1, causeId: "laestrygonianHarbor" }],
+                    result: "飢餓的巨人仍敢迎戰，卻在百口圍攻中漏過一塊飛石。出口打開時，甲板也少了一個名字。",
+                  },
+          },
+          {
+            label: "派遣涅俄普托勒摩斯｜以阿基里斯長槍挑戰巨魔",
+            detail: "速度勝過體型，但年輕戰士可能先與自己的傳說交戰。",
+            triggeredBy: "neoptolemus",
+            visible: (state) => hasCrew(state, "neoptolemus"),
+            outcome: (state) =>
+              state.flags.spearUnderLaw
+                ? {
+                    next: "s09",
+                    delta: { wit: 1, hearts: 2, wrath: 1 },
+                    flags: ["spearBoulderVictory"],
+                    result: "他等全船喊出同一個時機才投槍。長槍釘住港鏈，而不是追逐榮耀；出口在共同命令下崩開。",
+                  }
+                : {
+                    next: "s09",
+                    delta: { hearts: -1, wrath: 2 },
+                    effects: [{ type: "casualties", count: 1, causeId: "laestrygonianHarbor" }],
+                    flags: ["spearChallengePaid"],
+                    result: "他衝得比命令更快。巨魔倒下，追著他進石陣的一名水手卻沒有回到船上。",
+                  },
+          },
+          {
+            label: "派遣卡珊德拉｜找出巨魔勝利裡唯一的逃生裂縫",
+            detail: "不和山一樣大的敵人比力氣，只相信那個終於被聽見的最壞預言。",
+            triggeredBy: "cassandra",
+            visible: (state) => hasCrew(state, "cassandra"),
+            outcome: {
+              next: "s09",
+              delta: { wit: 2, hearts: 1, wrath: -1 },
+              flags: ["prophetBreakout"],
+              result: "她指出巨魔獲勝後會忽略的一道潮溝。黑船沒有擊敗任何巨怪，卻帶著所有仍活著的人穿過勝利的陰影。",
+            },
+          },
+        ],
+      },
+    ],
+  },
+  ro01: {
+    art: {
+      file: "crew-rivalry.png",
+      caption: "兩只未收的杯在夜哨後仍靠得很近，甲板第一次讓一段故事不必由船長命名。",
+      sigil: "愛",
+      focal: "89% 56%",
+    },
+    index: 18,
+    chapter: "甲板之後｜情愫",
+    location: "伊薩卡外海的最後夜哨",
+    title: "沒有人下令靠近",
+    body: (state) => {
+      const pair = romancePairForState(state);
+      return pair
+        ? [
+            CREW_CATALOG[pair.crew[0]].name + "與" + CREW_CATALOG[pair.crew[1]].name + "在換哨後仍留在甲板。一路累積的默契已經不只像同伴。",
+            "他們沒有請求船長批准，只需要你決定：船規是否必須介入一段由兩個人自己選擇的關係。",
+          ]
+        : [
+            "最後夜哨平靜得像一張空白航圖。有人並肩站了很久，卻仍選擇把話留給靠岸以後。",
+            "不是每一段情愫都必須在英雄的故事裡得到名字。",
+          ];
+    },
+    choices: [
+      {
+        label: "不作聲，讓他們自己走完甲板",
+        detail: "船長可以安排值夜，卻不該替兩個人決定何時靠近。",
+        outcome: (state) => {
+          const pair = romancePairForState(state);
+          return pair
+            ? {
+                next: "s19",
+                delta: { hearts: 2 },
+                flags: [pair.flag, "romanceWitnessed"],
+                result: CREW_CATALOG[pair.crew[0]].name + "與" + CREW_CATALOG[pair.crew[1]].name + "直到日出才分開。沒有誓約，只有兩個人自己留下的位置。",
+              }
+            : {
+                next: "s19",
+                delta: { hearts: 1 },
+                flags: ["romanceDeferred"],
+                result: "你把甲板留給夜色。這次沒有人把未說出口的關係寫進命令簿。",
+              };
+        },
+      },
+      {
+        label: "以最後一夜需要警戒為由，分開值哨",
+        detail: "歸途只剩一步，任何分心都可能讓所有人失去靠岸。",
+        outcome: {
+          next: "s19",
+          delta: { wit: 1, hearts: -1 },
+          flags: ["romanceDeferred"],
+          result: "兩只杯被移到甲板兩端。船保持完美警戒，那段關係則被留給一個不再需要服從船鐘的明天。",
+        },
       },
     ],
   },
@@ -3096,6 +4138,205 @@ const SCENES: Record<string, Scene> = {
   },
 };
 
+type StoryDetour = {
+  from: string;
+  to: string;
+  event: string;
+  when: (state: GameState) => boolean;
+};
+
+const STORY_DETOURS: readonly StoryDetour[] = [
+  {
+    from: "ci04",
+    to: "s13",
+    event: "op01",
+    when: (state) => hasCrew(state, "circe") && hasCrew(state, "ligeia"),
+  },
+  {
+    from: "ci05",
+    to: "s09",
+    event: "op02",
+    when: (state) => hasCrew(state, "cassandra") && hasCrew(state, "eidothea"),
+  },
+  {
+    from: "s08",
+    to: "s09",
+    event: "op03",
+    when: (state) =>
+      hasCrew(state, "polyphemus") && hasCrew(state, "neoptolemus"),
+  },
+  {
+    from: "s02",
+    to: "s03",
+    event: "ce01",
+    when: (state) => hasCrew(state, "polites") && !state.flags.crewEventPolites,
+  },
+  {
+    from: "s03",
+    to: "s04",
+    event: "ce02",
+    when: (state) => hasCrew(state, "perimedes") && !state.flags.crewEventPerimedes,
+  },
+  {
+    from: "s04",
+    to: "s05",
+    event: "ce03",
+    when: (state) => hasCrew(state, "elpenor") && !state.flags.crewEventElpenor,
+  },
+  {
+    from: "s06",
+    to: "s07",
+    event: "ce04",
+    when: (state) => hasCrew(state, "antiphus") && !state.flags.crewEventAntiphus,
+  },
+  {
+    from: "s07",
+    to: "s08",
+    event: "ce05",
+    when: (state) => hasCrew(state, "eurylocus") && !state.flags.crewEventEurylocus,
+  },
+  {
+    from: "s09",
+    to: "s10",
+    event: "ce06",
+    when: (state) => hasCrew(state, "eurybates") && !state.flags.crewEventEurybates,
+  },
+  {
+    from: "op03",
+    to: "s09",
+    event: "ce07",
+    when: (state) => hasCrew(state, "ianthe") && !state.flags.crewEventIanthe,
+  },
+  {
+    from: "s08",
+    to: "s09",
+    event: "ce07",
+    when: (state) => hasCrew(state, "ianthe") && !state.flags.crewEventIanthe,
+  },
+  {
+    from: "s15",
+    to: "s16",
+    event: "ce08",
+    when: (state) => hasCrew(state, "mentes") && !state.flags.crewEventMentes,
+  },
+  {
+    from: "ag03",
+    to: "ag04",
+    event: "ce09",
+    when: (state) =>
+      hasCrew(state, "neoptolemus") && !state.flags.crewEventNeoptolemus,
+  },
+  {
+    from: "s17",
+    to: "s18",
+    event: "ce10",
+    when: (state) => hasCrew(state, "nausicaa") && !state.flags.crewEventNausicaa,
+  },
+  {
+    from: "py03",
+    to: "py04",
+    event: "ce11",
+    when: (state) => hasCrew(state, "telemachus") && !state.flags.crewEventTelemachus,
+  },
+  {
+    from: "s18",
+    to: "s19",
+    event: "ce10",
+    when: (state) => hasCrew(state, "nausicaa") && !state.flags.crewEventNausicaa,
+  },
+  {
+    from: "s18",
+    to: "s19",
+    event: "ce12",
+    when: (state) => hasCrew(state, "nausithous") && !state.flags.crewEventNausithous,
+  },
+  {
+    from: "s18",
+    to: "s19",
+    event: "ce11",
+    when: (state) => hasCrew(state, "telemachus") && !state.flags.crewEventTelemachus,
+  },
+  {
+    from: "ce10",
+    to: "s19",
+    event: "ce11",
+    when: (state) => hasCrew(state, "telemachus") && !state.flags.crewEventTelemachus,
+  },
+  {
+    from: "ce12",
+    to: "s19",
+    event: "ce11",
+    when: (state) => hasCrew(state, "telemachus") && !state.flags.crewEventTelemachus,
+  },
+  {
+    from: "s17",
+    to: "s18",
+    event: "ce12",
+    when: (state) => hasCrew(state, "nausithous") && !state.flags.crewEventNausithous,
+  },
+  {
+    from: "ce11",
+    to: "s19",
+    event: "ro01",
+    when: (state) => Boolean(romancePairForState(state)),
+  },
+  {
+    from: "s18",
+    to: "s19",
+    event: "ro01",
+    when: (state) => Boolean(romancePairForState(state)),
+  },
+  {
+    from: "ce10",
+    to: "s19",
+    event: "ro01",
+    when: (state) => Boolean(romancePairForState(state)),
+  },
+  {
+    from: "ce12",
+    to: "s19",
+    event: "ro01",
+    when: (state) => Boolean(romancePairForState(state)),
+  },
+] as const;
+
+function projectedStateAfterOutcome(state: GameState, outcome: Outcome): GameState {
+  const fleet = applyFleetEffects(state, outcome.effects, { scene: "航線預演" });
+  const crew = { ...fleet.crew };
+  outcome.effects?.forEach((effect) => {
+    if (effect.type === "recruit" && state.crew[effect.crewId] === "absent") {
+      crew[effect.crewId] = "aboard";
+    }
+  });
+  const flags = { ...state.flags };
+  outcome.flags?.forEach((flag) => {
+    flags[flag] = true;
+  });
+  return {
+    ...state,
+    crew,
+    cargo: fleet.cargo,
+    crewLosses: fleet.crewLosses,
+    flags,
+  };
+}
+
+function routeThroughCrewEvent(
+  state: GameState,
+  fromSceneId: string,
+  outcome: Outcome,
+) {
+  const projected = projectedStateAfterOutcome(state, outcome);
+  return (
+    STORY_DETOURS.find(
+      (detour) =>
+        detour.from === fromSceneId &&
+        detour.to === outcome.next &&
+        detour.when(projected),
+    )?.event ?? outcome.next
+  );
+}
+
 const STAT_META: Record<
   StatKey,
   { label: string; short: string; hint: string }
@@ -3105,10 +4346,61 @@ const STAT_META: Record<
   wrath: { label: "神怒", short: "怒", hint: "越高，海上的代價越沉重" },
 };
 
+const STAT_BACKLASH_COPY: Record<
+  StatKey,
+  Record<StatBacklashEvent["extreme"], { title: string; text: string }>
+> = {
+  wit: {
+    minimum: {
+      title: "迷失航向",
+      text: "智謀跌至 0，錯誤命令撕裂信任；智謀回到 5，人心承受反噬。",
+    },
+    maximum: {
+      title: "算盡眾人",
+      text: "智謀升至 10，傲智開始把同伴當棋子；智謀回到 5，神怒因此上升。",
+    },
+  },
+  hearts: {
+    minimum: {
+      title: "眾叛親離",
+      text: "人心跌至 0，命令在兵變裡失去精確；人心回到 5，智謀承受反噬。",
+    },
+    maximum: {
+      title: "盲從成災",
+      text: "人心升至 10，沒有人再敢說不；人心回到 5，眾神開始計算這份盲從。",
+    },
+  },
+  wrath: {
+    minimum: {
+      title: "失去敬畏",
+      text: "神怒降至 0，平靜被誤認為凡人已勝過命運；神怒回到 5，智謀承受反噬。",
+    },
+    maximum: {
+      title: "海神收債",
+      text: "神怒升至 10，浪牆直接回答傲慢；神怒回到 5，人心承受反噬。",
+    },
+  },
+};
+
 const RELATIONSHIP_AFTERMATH: Record<
   string,
   readonly { flag: string; status: string }[]
 > = {
+  "dissent-pact": [
+    { flag: "romanceDissentInk", status: "彼此相愛 · 共寫異議" },
+  ],
+  "witness-and-healer": [
+    { flag: "romanceHealerProphet", status: "彼此相愛 · 傷口與預兆同行" },
+  ],
+  "forbidden-harmony": [
+    { flag: "romanceForbiddenHarmony", status: "彼此相愛 · 禁誓成為和聲" },
+  ],
+  "two-helms": [
+    { flag: "romanceTwoHelms", status: "彼此相愛 · 共同接舵" },
+  ],
+  "two-young-shores": [
+    { flag: "romanceYoungShores", status: "彼此相愛 · 拒絕被安排" },
+  ],
   "giant-on-the-helm": [
     { flag: "sidedWithCyclops", status: "巨人得勢 · 舵手心存不滿" },
     { flag: "helmsmanBalance", status: "舵手掌權 · 巨人暫時服從" },
@@ -3143,6 +4435,21 @@ function normalizeGameState(value: unknown): GameState {
   const initial = createInitialState();
   if (!isRecord(value)) return initial;
 
+  const sourceVersion =
+    typeof value.version === "number" && Number.isFinite(value.version)
+      ? Math.floor(value.version)
+      : 1;
+  const normalizeStoredStat = (stored: unknown, fallback: number) => {
+    if (typeof stored !== "number" || !Number.isFinite(stored)) return fallback;
+    const scaled = sourceVersion >= 6 ? stored : Math.round((stored / 6) * 10);
+    const lowerBound = sourceVersion >= 6 ? VOYAGE_STAT_MIN : VOYAGE_STAT_MIN + 1;
+    const upperBound = sourceVersion >= 6 ? VOYAGE_STAT_MAX : VOYAGE_STAT_MAX - 1;
+    return Math.max(lowerBound, Math.min(upperBound, scaled));
+  };
+  const normalizeStoredDelta = (stored: number) => {
+    const scaled = sourceVersion >= 6 ? stored : Math.round((stored / 6) * 10);
+    return Math.max(-10, Math.min(10, scaled));
+  };
   const fleet = normalizeFleetState(value);
   const statsSource = isRecord(value.stats) ? value.stats : {};
   const flagsSource = isRecord(value.flags) ? value.flags : {};
@@ -3194,6 +4501,14 @@ function normalizeGameState(value: unknown): GameState {
           typeof event.text === "string",
       )
     : [];
+  const pendingStatBacklashes = pendingSource && Array.isArray(pendingSource.statBacklashes)
+    ? pendingSource.statBacklashes
+        .filter(isStatBacklashEvent)
+        .filter(
+          (event, index, events) =>
+            events.findIndex((candidate) => candidate.stat === event.stat) === index,
+        )
+    : [];
   const pendingConsequence: PendingConsequence | null =
     pendingSource &&
     pendingStats &&
@@ -3216,10 +4531,11 @@ function normalizeGameState(value: unknown): GameState {
           choiceLabel: pendingSource.choiceLabel,
           result: pendingSource.result,
           fleetEvents: pendingFleetEvents,
+          statBacklashes: pendingStatBacklashes,
           statChanges: {
-            wit: Math.max(-6, Math.min(6, pendingStats.wit)),
-            hearts: Math.max(-6, Math.min(6, pendingStats.hearts)),
-            wrath: Math.max(-6, Math.min(6, pendingStats.wrath)),
+            wit: normalizeStoredDelta(pendingStats.wit),
+            hearts: normalizeStoredDelta(pendingStats.hearts),
+            wrath: normalizeStoredDelta(pendingStats.wrath),
           },
           ...(isCrewId(pendingSource.triggeredBy)
             ? { triggeredBy: pendingSource.triggeredBy }
@@ -3279,20 +4595,14 @@ function normalizeGameState(value: unknown): GameState {
       : null;
 
   return {
-    version: 5,
+    version: 6,
     started: value.started === true,
     sceneId,
-    stats: clampStats({
-      wit: typeof statsSource.wit === "number" ? statsSource.wit : initial.stats.wit,
-      hearts:
-        typeof statsSource.hearts === "number"
-          ? statsSource.hearts
-          : initial.stats.hearts,
-      wrath:
-        typeof statsSource.wrath === "number"
-          ? statsSource.wrath
-          : initial.stats.wrath,
-    }),
+    stats: {
+      wit: normalizeStoredStat(statsSource.wit, initial.stats.wit),
+      hearts: normalizeStoredStat(statsSource.hearts, initial.stats.hearts),
+      wrath: normalizeStoredStat(statsSource.wrath, initial.stats.wrath),
+    },
     flags,
     crew: fleet.crew,
     cargo,
@@ -3304,14 +4614,6 @@ function normalizeGameState(value: unknown): GameState {
       typeof value.choicesMade === "number"
         ? Math.max(0, Math.floor(value.choicesMade))
         : 0,
-  };
-}
-
-function clampStats(stats: Stats): Stats {
-  return {
-    wit: Math.max(0, Math.min(6, stats.wit)),
-    hearts: Math.max(0, Math.min(6, stats.hearts)),
-    wrath: Math.max(0, Math.min(6, stats.wrath)),
   };
 }
 
@@ -3334,6 +4636,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       let restored: GameState | null = null;
       for (const key of [
         STORAGE_KEY,
+        V5_STORAGE_KEY,
         V4_STORAGE_KEY,
         V3_STORAGE_KEY,
         V2_STORAGE_KEY,
@@ -3353,6 +4656,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         setState(restored);
         try {
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+          window.localStorage.removeItem(V5_STORAGE_KEY);
           window.localStorage.removeItem(V4_STORAGE_KEY);
           window.localStorage.removeItem(V3_STORAGE_KEY);
           window.localStorage.removeItem(V2_STORAGE_KEY);
@@ -3391,11 +4695,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const eligibleChoices = scene.choices.filter(
     (choice) => !choice.visible || choice.visible(state),
   );
-  const activeConflicts = eligibleChoices.filter(
-    (choice): choice is ConflictChoice => choice.kind === "conflict",
+  const activeDecisionCards = eligibleChoices.filter(
+    (choice): choice is ConflictChoice | DispatchChoice =>
+      choice.kind === "conflict" || choice.kind === "dispatch",
   );
-  const visibleChoices = activeConflicts.length > 0
-    ? activeConflicts
+  const visibleChoices = activeDecisionCards.length > 0
+    ? activeDecisionCards
     : eligibleChoices;
   const crewAboard = aboardCrew(state);
   const fallenCrew = (Object.keys(CREW_CATALOG) as CrewId[]).filter(
@@ -3416,6 +4721,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const survivorEpilogues = endingId
     ? buildSurvivorEpilogues(state, endingId)
     : [];
+  const romanceEpilogues = endingId
+    ? buildRomanceEpilogues(state, endingId)
+    : [];
   const activeTriggerId =
     state.pendingConsequence?.triggeredBy ??
     state.pendingRecruitment?.crewId ??
@@ -3435,6 +4743,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   function restartVoyage() {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(V5_STORAGE_KEY);
     window.localStorage.removeItem(V4_STORAGE_KEY);
     window.localStorage.removeItem(V3_STORAGE_KEY);
     window.localStorage.removeItem(V2_STORAGE_KEY);
@@ -3459,7 +4768,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       return applyResolvedChoice(
         current,
         {
-          nextSceneId: outcome.next,
+          nextSceneId: routeThroughCrewEvent(
+            current,
+            current.sceneId,
+            outcome,
+          ),
           choiceLabel: choice.label,
           result: outcome.result,
           delta: outcome.delta,
@@ -3552,11 +4865,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 <span aria-hidden="true">→</span>
               </button>
               <div className="game-facts" aria-label="遊戲資訊">
-                <span>9 格船員席</span>
+                <span>三值 0–10</span>
                 <i aria-hidden="true" />
-                <span>情感連鎖</span>
+                <span>17 名船員事件</span>
                 <i aria-hidden="true" />
-                <span>雙色分歧</span>
+                <span>派遣與情愫</span>
               </div>
             </div>
           </div>
@@ -3637,7 +4950,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                       <strong>{value}</strong>
                     </div>
                     <span className="stat__track" aria-hidden="true">
-                      <i style={{ width: (value / 6) * 100 + "%" }} />
+                      <i style={{ width: (value / VOYAGE_STAT_MAX) * 100 + "%" }} />
                     </span>
                   </div>
                 );
@@ -3839,6 +5152,34 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                           <small>{STAT_META[stat].label}</small>
                           <strong>{change > 0 ? "+" : ""}{change}</strong>
                         </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {state.pendingConsequence.statBacklashes.length > 0 && (
+                  <div className="stat-backlashes" aria-label="極值反噬">
+                    {state.pendingConsequence.statBacklashes.map((backlash) => {
+                      const copy = STAT_BACKLASH_COPY[backlash.stat][backlash.extreme];
+                      return (
+                        <article className="stat-backlash" data-stat={backlash.stat} key={backlash.flag + backlash.extreme}>
+                          <span className="stat-backlash__sigil" aria-hidden="true">
+                            {STAT_META[backlash.stat].short}
+                          </span>
+                          <div>
+                            <small>EXTREME BACKLASH · 極值反噬</small>
+                            <strong>{copy.title}</strong>
+                            <p>{copy.text}</p>
+                          </div>
+                          <span className="stat-backlash__math">
+                            <i>{backlash.reachedValue} → {backlash.resetValue}</i>
+                            <em>
+                              {STAT_META[backlash.penaltyStat].label}
+                              {backlash.penaltyAmount > 0 ? "+" : ""}
+                              {backlash.penaltyAmount}
+                            </em>
+                          </span>
+                        </article>
                       );
                     })}
                   </div>
@@ -4077,6 +5418,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     </p>
                   )}
                 </section>
+                {romanceEpilogues.length > 0 && (
+                  <section className="romance-epilogues" aria-labelledby="romance-title">
+                    <header>
+                      <div>
+                        <span>AFTER THE LAST WATCH</span>
+                        <h2 id="romance-title">甲板之後</h2>
+                      </div>
+                      <strong>{romanceEpilogues.length} 段情愫</strong>
+                    </header>
+                    <div className="romance-grid">
+                      {romanceEpilogues.map((romance) => (
+                        <article key={romance.id}>
+                          <span aria-hidden="true">{romance.sigils}</span>
+                          <div>
+                            <small>{romance.title}</small>
+                            <h3>{romance.names}</h3>
+                            <p>{romance.text}</p>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 <section className="survivor-epilogues" aria-labelledby="survivor-title">
                   <header>
                     <div>
@@ -4163,6 +5527,53 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                             );
                           })}
                           <span className="conflict-choice__versus" aria-hidden="true">VS</span>
+                        </div>
+                      </fieldset>
+                    );
+                  }
+                  if (choice.kind === "dispatch") {
+                    const dispatchOptions = choice.options.filter(
+                      (option) => !option.visible || option.visible(state),
+                    );
+                    return (
+                      <fieldset className="dispatch-choice" key={choice.id}>
+                        <legend>
+                          <em>CREW DISPATCH · 船員派遣</em>
+                          <strong>{choice.prompt}</strong>
+                          <small>{choice.detail}</small>
+                        </legend>
+                        <div className="dispatch-choice__grid">
+                          {dispatchOptions.map((option, optionIndex) => {
+                            const source = CREW_CATALOG[option.triggeredBy];
+                            const locked = Boolean(
+                              option.requires && !option.requires(state),
+                            );
+                            return (
+                              <button
+                                className="dispatch-choice__option"
+                                style={{ "--crew-accent": source.accent } as CSSProperties}
+                                type="button"
+                                disabled={locked}
+                                onClick={() => choose(option)}
+                                key={option.triggeredBy + option.label}
+                              >
+                                <span className="dispatch-choice__source">
+                                  <i aria-hidden="true">{source.sigil}</i>
+                                  <span>
+                                    <small>派遣</small>
+                                    <strong>{source.name}</strong>
+                                  </span>
+                                </span>
+                                <span className="dispatch-choice__copy">
+                                  <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
+                                  <small>{locked ? option.requirement : option.detail}</small>
+                                </span>
+                                <span className="dispatch-choice__mark" aria-hidden="true">
+                                  {(optionIndex + 1).toString().padStart(2, "0")}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </fieldset>
                     );
