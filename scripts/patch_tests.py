@@ -32,6 +32,11 @@ replace_once(
 )
 replace_once(
     "tests/rendered-html.test.mjs",
+    '''    ["ro01"],''',
+    '''    ["ro01", "ro02"],''',
+)
+replace_once(
+    "tests/rendered-html.test.mjs",
     '''test("assigns unique, readable event art metadata to all 64 scenes", async () => {''',
     '''test("assigns unique, readable event art metadata to all 68 scenes", async () => {''',
 )
