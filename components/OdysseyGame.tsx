@@ -11,18 +11,24 @@ import {
 import {
   aboardCrew,
   applyFleetEffects,
+  buildSurvivorEpilogues,
   CARGO_CAPACITY,
   CARGO_CATALOG,
   CREW_CATALOG,
+  CREW_LOSS_CATALOG,
   createInitialCargo,
   createInitialCrew,
+  createInitialCrewLosses,
   hasCrew,
   hasItem,
+  MORTAL_CREW_IDS,
   normalizeFleetState,
   occupiedCargoSlots,
   type CargoHold,
   type CrewId,
+  type CrewLossLedger,
   type CrewRoster,
+  type EndingId,
   type FleetEffect,
   type FleetEvent,
   type ItemId,
@@ -41,13 +47,14 @@ type Outcome = {
 };
 
 type GameState = {
-  version: 2;
+  version: 3;
   started: boolean;
   sceneId: string;
   stats: Stats;
   flags: Record<string, boolean>;
   crew: CrewRoster;
   cargo: CargoHold;
+  crewLosses: CrewLossLedger;
   history: Array<{ scene: string; choice: string }>;
   lastResult: string;
   lastFleetEvents: FleetEvent[];
@@ -64,11 +71,29 @@ type Choice = {
   tag?: string;
 };
 
+type EventArtFile =
+  | "departure.png"
+  | "agamemnon.png"
+  | "islands.png"
+  | "monsters.png"
+  | "witch-underworld.png"
+  | "sirens-storm.png"
+  | "homecoming.png"
+  | "endings.png";
+
+type SceneArt = {
+  file: EventArtFile;
+  caption: string;
+  sigil: string;
+  focal: string;
+};
+
 type Scene = {
   index: number;
   chapter: string;
   location: string;
   title: string;
+  art: SceneArt;
   body: string[] | ((state: GameState) => string[]);
   choices: Choice[];
   ending?: {
@@ -77,18 +102,20 @@ type Scene = {
   };
 };
 
-const STORAGE_KEY = "odisis-voyage-v2";
-const LEGACY_STORAGE_KEY = "odisis-voyage-v1";
+const STORAGE_KEY = "odisis-voyage-v3";
+const V2_STORAGE_KEY = "odisis-voyage-v2";
+const V1_STORAGE_KEY = "odisis-voyage-v1";
 
 function createInitialState(): GameState {
   return {
-    version: 2,
+    version: 3,
     started: false,
     sceneId: "s01",
     stats: { wit: 3, hearts: 3, wrath: 1 },
     flags: {},
     crew: createInitialCrew(),
     cargo: createInitialCargo(),
+    crewLosses: createInitialCrewLosses(),
     history: [],
     lastResult: "",
     lastFleetEvents: [],
@@ -98,6 +125,12 @@ function createInitialState(): GameState {
 
 const SCENES: Record<string, Scene> = {
   s01: {
+    art: {
+      file: "departure.png",
+      caption: "灰燼退到船尾，十二艘黑船把歸途交給第一道槳。",
+      sigil: "灰",
+      focal: "50% 48%",
+    },
     index: 1,
     chapter: "第一歌｜灰燼",
     location: "特洛伊外海",
@@ -123,13 +156,368 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { wit: 1, wrath: 1 },
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "winterWave" }],
           result: "你讀對了風，卻沒能救回被第一道冬浪捲走的人；海神也看見一個仍把命運當敵人的王。",
+        },
+      },
+      {
+        label: "循阿格門農王旗，在忒涅多斯掉頭",
+        detail: "先回答一位盟王，再回答回家的風。",
+        tag: "阿格門農支線",
+        outcome: {
+          next: "ag01",
+          flags: ["agamemnonRoute"],
+          result: "你命黑船逆著返鄉船潮轉向。阿格門農的獅旗沒有等待，卻為你留著一盞艉燈。",
         },
       },
     ],
   },
+  ag01: {
+    art: {
+      file: "agamemnon.png",
+      caption: "獅旗在分航線上翻飛，一支回頭槳改寫聯軍最後的夜。",
+      sigil: "槳",
+      focal: "42% 46%",
+    },
+    index: 2,
+    chapter: "阿特柔斯岔歌 I",
+    location: "忒涅多斯外海",
+    title: "回頭槳",
+    body: [
+      "阿格門農要留下祭祀雅典娜，墨涅拉俄斯主張立刻返航。才離開特洛伊，聯軍便再次分裂。",
+      "獅旗在兩支艦隊之間獵獵作響。阿格門農問你：一位王該先向神贖罪，還是先把活人帶回家？",
+    ],
+    choices: [
+      {
+        label: "站到阿格門農一側，完成贖罪祭",
+        detail: "讓急著回家的船先走，陪盟王把最後一場戰爭熄滅。",
+        outcome: {
+          next: "ag02",
+          delta: { wrath: -1 },
+          flags: ["stoodWithAgamemnon"],
+          result: "你把槳靠上祭岸。神沒有回答，但阿格門農第一次在你面前承認他也害怕歸途。",
+        },
+      },
+      {
+        label: "讓歐律巴忒斯替兩王寫下分航誓約",
+        detail: "把爭吵變成一份每艘船都能作證的承諾。",
+        requires: (state) => hasCrew(state, "eurybates") || state.stats.wit >= 4,
+        requirement: "需要歐律巴忒斯在船上，或智謀 4",
+        outcome: {
+          next: "ag02",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["kingsCompact"],
+          effects: [{ type: "item", itemId: "atreusSeal", amount: 1 }],
+          result: "兩位王把獅印壓上濕泥。歐律巴忒斯特意留下空白，讓普通水手也能署名。",
+        },
+      },
+      {
+        label: "承認木馬不是神意，而是你的計策",
+        detail: "讓勝利回到人的責任，也讓曾預言城破的人終於被聽見。",
+        outcome: {
+          next: "ag02",
+          delta: { hearts: 1 },
+          flags: ["admittedHorse"],
+          result: "阿格門農沉默。俘虜隊伍裡，卡珊德拉第一次抬頭直視一位願意承認代價的希臘王。",
+        },
+      },
+    ],
+  },
+  ag02: {
+    art: {
+      file: "agamemnon.png",
+      caption: "祭火被海風壓低，勝利者必須親自支付戰爭留下的債。",
+      sigil: "祭",
+      focal: "48% 44%",
+    },
+    index: 2,
+    chapter: "阿特柔斯岔歌 II",
+    location: "雅典娜祭岸",
+    title: "未熄的祭火",
+    body: [
+      "祭壇前堆著牛群、攻城兵器與特洛伊俘虜。火焰被海風壓低，像一場仍不肯結束的圍城。",
+      "阿格門農只問一件事：哪一種火，才有資格替艦隊照亮回家？",
+    ],
+    choices: [
+      {
+        label: "依古禮獻上牛群，不拿俘虜抵債",
+        detail: "讓贖罪由勝利者自己支付。",
+        outcome: (state) => ({
+          next: "ag03",
+          delta: { wrath: -1 },
+          flags: ["properSacrifice"],
+          effects: hasItem(state, "atreusSeal")
+            ? []
+            : [{ type: "item", itemId: "atreusSeal", amount: 1 }],
+          result: "祭火只吞下牲禮。阿格門農把一枚獅印交給你，說這是盟王之間仍未折斷的路。",
+        }),
+      },
+      {
+        label: "燒掉攻城兵器，讓特洛伊火種結束戰爭",
+        detail: "把能攻破城門的木頭留在岸上，不帶回任何人的家。",
+        requires: (state) => hasItem(state, "trojanEmber"),
+        requirement: "需要特洛伊火種",
+        outcome: {
+          next: "ag03",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["cleanOffering"],
+          effects: [{ type: "item", itemId: "trojanEmber", amount: -1 }],
+          result: "攻城槌與盾塔化成同一堆灰。卡珊德拉望著火，說這是她十年來第一個沒有死人的預兆。",
+        },
+      },
+      {
+        label: "拒絕再等神諭，命艦隊黎明前出航",
+        detail: "神已看過十年戰爭，不需要再看一夜祭火。",
+        outcome: {
+          next: "ag03",
+          delta: { wit: 1, wrath: 1 },
+          flags: ["defiedRite"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: ["eurybates", "antiphus", "elpenor"],
+              causeId: "defiedRite",
+            },
+          ],
+          result: "纜繩在黑暗裡突然繃斷。艦隊準時離岸，卻有一個名字留在祭壇與浪之間。",
+        },
+      },
+    ],
+  },
+  ag03: {
+    art: {
+      file: "agamemnon.png",
+      caption: "假星排列成港口，礁壁在每一道歡迎的火光後等待。",
+      sigil: "星",
+      focal: "56% 42%",
+    },
+    index: 2,
+    chapter: "阿特柔斯岔歌 III",
+    location: "卡菲里斯岬",
+    title: "假星",
+    body: [
+      "沒有月亮的夜裡，岸上忽然亮起港口般整齊的火。阿格門農的前船開始轉舵，礁壁則藏在光後。",
+      "卡珊德拉說那不是迎接王的燈，是有人替返鄉者點起的墳場。沒有人停槳。",
+    ],
+    choices: [
+      {
+        label: "相信岸火，跟隨王船轉舵",
+        detail: "編隊若在黑夜分散，海會逐艘收走。",
+        outcome: {
+          next: "ag04",
+          delta: { wrath: 1 },
+          flags: ["falseBeaconScar"],
+          effects: [
+            {
+              type: "casualties",
+              count: 2,
+              candidates: ["perimedes", "elpenor", "eurybates", "antiphus"],
+              causeId: "falseBeacon",
+            },
+            { type: "item", itemId: "rations", amount: -1 },
+          ],
+          result: "第一艘船撞碎時，你才看見礁壁。黑暗裡少了兩道回應點名的聲音。",
+        },
+      },
+      {
+        label: "相信佩里梅德斯讀出的逆浪",
+        detail: "岸火可以偽造，撞過岩壁才折返的浪不會。",
+        requires: (state) => hasCrew(state, "perimedes") || state.stats.wit >= 4,
+        requirement: "需要佩里梅德斯在船上，或智謀 4",
+        outcome: {
+          next: "ag04",
+          delta: { wit: 1 },
+          flags: ["readFalseBeacon"],
+          result: "你讓舵手的判斷壓過王船旗語。黑船擦著礁尖轉身，也替後方三艘船留出活路。",
+        },
+      },
+      {
+        label: "點燃特洛伊火種，照出火光後方的礁壁",
+        detail: "用戰爭留下的最後一點火，揭穿另一場殺戮。",
+        requires: (state) => hasItem(state, "trojanEmber"),
+        requirement: "需要特洛伊火種",
+        outcome: {
+          next: "ag04",
+          delta: { wit: 1 },
+          flags: ["readFalseBeacon"],
+          effects: [{ type: "item", itemId: "trojanEmber", amount: -1 }],
+          result: "青銅盒裡的餘燼照出整面白礁。阿格門農的號角終於命全隊反轉。",
+        },
+      },
+      {
+        label: "問那位十年來沒有人相信的特洛伊女子",
+        detail: "把全船的方向交給一個曾被勝利者稱作瘋子的聲音。",
+        tag: "卡珊德拉預兆",
+        visible: (state) =>
+          Boolean(state.flags.admittedHorse || state.flags.cleanOffering),
+        outcome: {
+          next: "ag04",
+          delta: { hearts: 1 },
+          flags: ["heardCassandra"],
+          result: "卡珊德拉沒有指向安全的火，只指向完全沒有光的海。你跟上去，礁石從船側無聲退開。",
+        },
+      },
+    ],
+  },
+  ag04: {
+    art: {
+      file: "agamemnon.png",
+      caption: "紅線打成浴池、獵網與斧，預言比王船更早抵達故鄉。",
+      sigil: "線",
+      focal: "62% 45%",
+    },
+    index: 2,
+    chapter: "阿特柔斯岔歌 IV",
+    location: "阿格門農王船",
+    title: "浴池、獵網與斧",
+    body: [
+      "卡珊德拉用一條紅線打出三個結：浴池、獵網、雙刃斧。她說阿格門農不會死在海上，而會死在自己的宮中。",
+      "亡國者的預言與戰勝者的歸心同在一艘船上。你不能讓悲劇消失，但可以決定誰曾試著相信。",
+    ],
+    choices: [
+      {
+        label: "把預言直接告訴阿格門農",
+        detail: "讓盟王親口拒絕或接受自己的命運。",
+        outcome: {
+          next: "ag05",
+          delta: { hearts: 1 },
+          flags: ["warnedAgamemnon"],
+          effects: [{ type: "item", itemId: "cassandraThread", amount: 1 }],
+          result: "阿格門農聽完每個細節，仍說故鄉不會背叛勝利者。他收下警告，沒有收起王冠。",
+        },
+      },
+      {
+        label: "以獅印派快船先回邁錫尼示警",
+        detail: "讓證據比王船更早抵達獅門。",
+        requires: (state) => hasItem(state, "atreusSeal") && state.stats.wit >= 4,
+        requirement: "需要阿特柔斯獅印與智謀 4",
+        outcome: {
+          next: "ag05",
+          delta: { wit: 1 },
+          flags: ["sentMycenaeWarning"],
+          effects: [{ type: "item", itemId: "rations", amount: -1 }],
+          result: "最快的小艇帶著王印消失在東方。多年後你才知道，警告抵達過，卻沒有穿過獅門。",
+        },
+      },
+      {
+        label: "承認你曾不信她，給她一個沒有王徽的床位",
+        detail: "救走預言者，而不是把她交給另一位拒絕預言的王。",
+        tag: "特殊招募",
+        visible: (state) =>
+          Boolean(state.flags.admittedHorse) &&
+          Boolean(state.flags.cleanOffering || state.flags.heardCassandra) &&
+          state.stats.hearts >= 4 &&
+          !hasCrew(state, "cassandra"),
+        outcome: {
+          next: "ag05",
+          delta: { hearts: 1, wrath: 1 },
+          flags: ["cassandraAboard"],
+          effects: [
+            { type: "recruit", crewId: "cassandra" },
+            { type: "item", itemId: "cassandraThread", amount: 1 },
+          ],
+          result: "卡珊德拉割斷俘虜繩，踏上你的船。眾神沒有原諒你改寫命線，船員卻替她空出真正的床位。",
+        },
+      },
+      {
+        label: "用她的警告換取阿格門農的補給",
+        detail: "讓王船留下預言者，讓你的船帶走能活命的糧食。",
+        outcome: {
+          next: "ag05",
+          delta: { hearts: -1 },
+          flags: ["tradedCassandraWarning"],
+          effects: [{ type: "item", itemId: "rations", amount: 2 }],
+          result: "糧袋跨過舷板，卡珊德拉留在獅旗下。她沒有咒罵你，只說你會記得這次交換。",
+        },
+      },
+    ],
+  },
+  ag05: {
+    art: {
+      file: "agamemnon.png",
+      caption: "獅門向東，伊薩卡向西，兩位王在浪脊上切斷編隊。",
+      sigil: "獅",
+      focal: "68% 48%",
+    },
+    index: 2,
+    chapter: "阿特柔斯岔歌 V",
+    location: "愛琴海分航線",
+    title: "獅門向東，伊薩卡向西",
+    body: [
+      "阿格門農的船首指向邁錫尼，伊薩卡卻在另一片海後。兩位王最後一次並肩，現在必須切斷編隊。",
+      "獅旗升到最高處。阿格門農送來一甕黑酒，說下一次飲用應該是在彼此仍活著的宮中。",
+    ],
+    choices: [
+      {
+        label: "接受王印護航，再從暗流折返",
+        detail: "讓獅旗替你擋住追擊者，直到家鄉方向只剩自己的風。",
+        requires: (state) => hasItem(state, "atreusSeal"),
+        requirement: "需要阿特柔斯獅印",
+        outcome: {
+          next: "s03",
+          delta: { wit: 1 },
+          flags: ["partedInHonor"],
+          effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
+          result: "王印讓護航船沒有追問你的突然轉向。破曉前，東方只剩一點獅旗。",
+        },
+      },
+      {
+        label: "聽從紅線的預兆，夜裡安靜離開",
+        detail: "不再與一支注定走向獵網的艦隊共享風向。",
+        requires: (state) =>
+          hasCrew(state, "cassandra") || hasItem(state, "cassandraThread"),
+        requirement: "需要卡珊德拉或她留下的紅線",
+        outcome: {
+          next: "s03",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["avoidedAtreusWake"],
+          effects: [{ type: "item", itemId: "blackWine", amount: 1 }],
+          result: "你沒有吹分航號。黑船像從夢裡退出，卡珊德拉則在天亮前剪斷最後一個結。",
+        },
+      },
+      {
+        label: "與阿格門農競帆，直到暴風拆散船隊",
+        detail: "讓兩位攻下特洛伊的王，最後仍以速度決定誰先轉身。",
+        outcome: {
+          next: "s03",
+          delta: { wit: 1, wrath: 1 },
+          flags: ["stormParting"],
+          effects: [
+            { type: "casualties", count: 1, causeId: "stormParting" },
+            { type: "item", itemId: "blackWine", amount: 1 },
+          ],
+          result: "兩支艦隊把帆推到極限。暴風替勝負落幕，也從你的甲板帶走一個名字。",
+        },
+      },
+      {
+        label: "拖走一艘受創的邁錫尼船，再獨自轉西",
+        detail: "先替盟王救回落後者，再承擔偏離歸途的代價。",
+        requires: (state) => aboardCrew(state).length >= 3,
+        requirement: "需要至少 3 名船員",
+        outcome: (state) => ({
+          next: "s03",
+          delta: { hearts: 1 },
+          flags: ["savedArgives"],
+          effects: [
+            { type: "casualties", count: 1, causeId: "argiveRescue" },
+            ...(hasItem(state, "atreusSeal")
+              ? []
+              : ([{ type: "item", itemId: "atreusSeal", amount: 1 }] satisfies FleetEffect[])),
+            { type: "item", itemId: "blackWine", amount: 1 },
+          ],
+          result: "受創王船重新升帆，你的斷纜卻帶走一名救援者。阿格門農送來獅印，兩支船隊從此分航。",
+        }),
+      },
+    ],
+  },
   s02: {
+    art: {
+      file: "islands.png",
+      caption: "白蓮花粉覆住腳印，遺忘在岸上長成最溫柔的牢籠。",
+      sigil: "蓮",
+      focal: "28% 48%",
+    },
     index: 2,
     chapter: "第二歌｜遺忘",
     location: "食蓮者之島",
@@ -155,7 +543,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s03",
           delta: { hearts: -1, wrath: 1 },
-          effects: [{ type: "kill", crewIds: ["polites"] }],
+          effects: [{ type: "kill", crewIds: ["polites"], causeId: "lotusFire" }],
           result: "花香變成焦煙。你救回大多數人的身體，卻沒能把最先衝進火裡的斥候帶回來。",
         },
       },
@@ -166,7 +554,7 @@ const SCENES: Record<string, Scene> = {
           next: "s03",
           delta: { hearts: -2, wrath: -1 },
           effects: [
-            { type: "casualties", count: 2 },
+            { type: "casualties", count: 2, causeId: "lotusStay" },
             { type: "recruit", crewId: "ianthe" },
             { type: "item", itemId: "lotusSalt", amount: 1 },
           ],
@@ -176,12 +564,20 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s03: {
+    art: {
+      file: "monsters.png",
+      caption: "乳酪與青銅杯留在洞中，巨大的影子正從日光裡走近。",
+      sigil: "杯",
+      focal: "34% 46%",
+    },
     index: 3,
     chapter: "第三歌｜賓客",
     location: "獨眼巨人的島",
     title: "洞穴裡的羊",
-    body: [
-      "洞裡堆滿乳酪，巨石門還開著。羊群沉默，船員催你拿了就走。",
+    body: (state) => [
+      state.flags.agamemnonRoute
+        ? "與阿格門農王船分別後，補給與睡眠都已見底。洞裡堆滿乳酪，像一場過分及時的恩賜。"
+        : "洞裡堆滿乳酪，巨石門還開著。羊群沉默，船員催你拿了就走。",
       "古老的法律說，陌生人該得到主人的麵包。戰後的你，還相信古老的法律嗎？",
     ],
     choices: [
@@ -218,6 +614,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s04: {
+    art: {
+      file: "monsters.png",
+      caption: "一隻眼守住唯一出口，語言、酒與羊群成為另一種武器。",
+      sigil: "眼",
+      focal: "50% 44%",
+    },
     index: 4,
     chapter: "第四歌｜無人",
     location: "封閉的洞穴",
@@ -241,7 +643,7 @@ const SCENES: Record<string, Scene> = {
           delta: { wit: 2, wrath: 1 },
           effects: [
             { type: "item", itemId: "blackWine", amount: -1 },
-            { type: "casualties", count: 2 },
+            { type: "casualties", count: 2, causeId: "cyclopsCave" },
           ],
           result: "巨人咆哮是「無人」傷了他。洞外的同族轉身離去。",
         },
@@ -265,7 +667,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s05",
           delta: { hearts: 1, wrath: 2 },
-          effects: [{ type: "casualties", count: 2 }],
+          effects: [{ type: "casualties", count: 2, causeId: "cyclopsCave" }],
           result: "巨人倒下時，大地也跟著震動。你贏得出口，也驚醒了海。",
         },
       },
@@ -297,6 +699,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s05: {
+    art: {
+      file: "monsters.png",
+      caption: "礁岸正在遠去，一個名字卻能比船槳更快抵達海神耳中。",
+      sigil: "名",
+      focal: "66% 46%",
+    },
     index: 5,
     chapter: "第五歌｜真名",
     location: "礁岸",
@@ -331,6 +739,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s06: {
+    art: {
+      file: "islands.png",
+      caption: "家鄉燈火近得像能伸手觸碰，風袋卻在猜疑中緩緩鼓動。",
+      sigil: "風",
+      focal: "31% 54%",
+    },
     index: 6,
     chapter: "第六歌｜風",
     location: "伊薩卡外海",
@@ -373,6 +787,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s07: {
+    art: {
+      file: "islands.png",
+      caption: "所有逆風同時逃出袋口，伊薩卡縮成浪後的一粒火。",
+      sigil: "逆",
+      focal: "46% 55%",
+    },
     index: 7,
     chapter: "第七歌｜回頭風",
     location: "失控的甲板",
@@ -398,7 +818,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s08",
           delta: { hearts: -2, wrath: 1 },
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "flogging" }],
           result: "受刑的人倒在纜繩旁。甲板安靜了，那不是服從的安靜。",
         },
       },
@@ -408,13 +828,19 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s08",
           delta: { wit: 1, hearts: -1 },
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "sweptOverboard" }],
           result: "你讀出風的縫隙，卻無暇抓住被船身甩出舷外的手。沒有人感謝你。",
         },
       },
     ],
   },
   s08: {
+    art: {
+      file: "islands.png",
+      caption: "港灣像石碗合攏，落下的山把艦隊與呼救聲一同擊碎。",
+      sigil: "石",
+      focal: "71% 52%",
+    },
     index: 8,
     chapter: "第八歌｜港灣",
     location: "食人巨人的海灣",
@@ -430,7 +856,9 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s09",
           delta: { wit: 1, hearts: -1 },
-          effects: [{ type: "casualties", count: 2 }],
+          effects: [
+            { type: "casualties", count: 2, causeId: "laestrygonianHarbor" },
+          ],
           result: "斷繩像一次乾脆的背叛。你的船衝出港口，身後的聲音沒有追上。",
         },
       },
@@ -460,6 +888,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s09: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "女巫的杯映出野獸與人，黑根白花在劍影旁悄然綻放。",
+      sigil: "藥",
+      focal: "30% 48%",
+    },
     index: 9,
     chapter: "第九歌｜變形",
     location: "喀耳刻之島",
@@ -488,7 +922,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s10",
           delta: { hearts: 1, wrath: 1 },
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "circeClash" }],
           result: "多數同伴恢復人形；一個人倒在劍與咒語相撞的地方。瑟西沒有退後，只把你的名字記得更深。",
         },
       },
@@ -499,7 +933,7 @@ const SCENES: Record<string, Scene> = {
           next: "s10",
           delta: { hearts: -2, wrath: -1 },
           effects: [
-            { type: "casualties", count: 1 },
+            { type: "casualties", count: 1, causeId: "abandonedAsSwine" },
             { type: "item", itemId: "molyRoot", amount: 1 },
           ],
           result: "你拿到一小瓶解藥。豬欄裡，有一雙眼睛仍認得你。",
@@ -508,6 +942,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s10: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "安全的島偷走四季，停泊越久，家的輪廓便越像傳說。",
+      sigil: "島",
+      focal: "52% 50%",
+    },
     index: 10,
     chapter: "第十歌｜停泊",
     location: "安全的島",
@@ -523,7 +963,9 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s11",
           delta: { hearts: 1 },
-          effects: [{ type: "kill", crewIds: ["elpenor"] }],
+          effects: [
+            { type: "kill", crewIds: ["elpenor"], causeId: "elpenorFall" },
+          ],
           result: "沒有號角，沒有宴會。你們在月落前把船推回黑海。",
         },
       },
@@ -534,7 +976,7 @@ const SCENES: Record<string, Scene> = {
           next: "s11",
           delta: { wit: 1, hearts: -1 },
           effects: [
-            { type: "kill", crewIds: ["elpenor"] },
+            { type: "kill", crewIds: ["elpenor"], causeId: "elpenorFall" },
             { type: "item", itemId: "underworldChart", amount: 1 },
           ],
           result: "喀耳刻在灰上畫出冥府入口。第四日，你沒有再找留下的理由。",
@@ -565,14 +1007,38 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s11: {
+    art: {
+      file: "witch-underworld.png",
+      caption: "黑水托起死者的聲音，每個答案都要求活人帶走一份重量。",
+      sigil: "冥",
+      focal: "72% 52%",
+    },
     index: 11,
     chapter: "第十一歌｜死者",
     location: "冥府海岸",
     title: "潮聲之下",
-    body: [
-      "死者泰瑞西阿斯從黑水升起：不可碰太陽神的牛；你的家已被占據；回家不代表戰爭結束。",
-      "你只能再問一件事。",
-    ],
+    body: (state) => {
+      const lines = [
+        "死者泰瑞西阿斯從黑水升起：不可碰太陽神的牛；你的家已被占據；回家不代表戰爭結束。",
+      ];
+      if (state.flags.agamemnonRoute) {
+        if (hasCrew(state, "cassandra")) {
+          lines.push(
+            "阿格門農的影子說，獵網仍在浴池落下，但卡珊德拉沒有死在他身旁。你改寫了一條命，沒有救下一位拒絕警告的王。",
+          );
+        } else if (state.flags.sentMycenaeWarning) {
+          lines.push(
+            "阿格門農的影子說，你的信使確實抵達邁錫尼；警告被埃癸斯托斯扣在獅門外，卡珊德拉仍與他一同遇害。",
+          );
+        } else {
+          lines.push(
+            "阿格門農的影子帶著獵網傷痕。他說卡珊德拉與自己一同遇害，而最深的傷不是斧刃，是他曾完整聽見警告。",
+          );
+        }
+      }
+      lines.push("你只能再問一件事。");
+      return lines;
+    },
     choices: [
       {
         label: "問如何讓同伴活著回家",
@@ -603,9 +1069,29 @@ const SCENES: Record<string, Scene> = {
           result: "母親的影子沒有回答，只說：她每天都在重新作出選擇。",
         },
       },
+      {
+        label: "問阿格門農：一位王怎麼學會相信警告",
+        detail: "把獅門下的失敗帶回伊薩卡，不讓同一張獵網落下兩次。",
+        tag: "岔歌回聲",
+        visible: (state) => Boolean(state.flags.agamemnonRoute),
+        outcome: (state) => ({
+          next: "s12",
+          delta: { hearts: 1, wrath: -1 },
+          flags: ["agamemnonLesson"],
+          result: hasCrew(state, "cassandra")
+            ? "卡珊德拉替亡王回答：相信不是點頭，而是讓警告有權改變命令。黑水第一次沒有反駁她。"
+            : "亡王說：不要問預言者能否證明自己，先問一位王為何只相信讓自己安心的版本。",
+        }),
+      },
     ],
   },
   s12: {
+    art: {
+      file: "sirens-storm.png",
+      caption: "羽翼掠過桅頂，最危險的歌聲唱著你最想相信的自己。",
+      sigil: "歌",
+      focal: "24% 45%",
+    },
     index: 12,
     chapter: "第十二歌｜歌聲",
     location: "賽蓮海峽",
@@ -628,7 +1114,9 @@ const SCENES: Record<string, Scene> = {
             : {
                 next: "s13",
                 delta: { hearts: -1, wrath: 1 },
-                effects: [{ type: "casualties", count: 1 }],
+                effects: [
+                  { type: "casualties", count: 1, causeId: "sirenShore" },
+                ],
                 result: "有人割開一半繩索。船擦過白骨岸，你第一次害怕自己的聲音。",
               },
       },
@@ -678,6 +1166,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s13: {
+    art: {
+      file: "sirens-storm.png",
+      caption: "多首海怪與深海漩渦分立兩側，第三道潮流細如刀鋒。",
+      sigil: "峽",
+      focal: "58% 48%",
+    },
     index: 13,
     chapter: "第十三歌｜海峽",
     location: "斯庫拉與卡律布狄斯之間",
@@ -694,7 +1188,7 @@ const SCENES: Record<string, Scene> = {
           next: "s14",
           delta: { hearts: -2, wrath: 1 },
           flags: ["choseScylla"],
-          effects: [{ type: "casualties", count: 2 }],
+          effects: [{ type: "casualties", count: 2, causeId: "scylla" }],
           result: "呼喊從高處消失。船通過了，沒有人為活著歡呼。",
         },
       },
@@ -711,7 +1205,9 @@ const SCENES: Record<string, Scene> = {
             : {
                 next: "s14",
                 delta: { hearts: -2, wrath: 2 },
-                effects: [{ type: "casualties", count: 2 }],
+                effects: [
+                  { type: "casualties", count: 2, causeId: "charybdis" },
+                ],
                 result: "船尾被黑水咬去一角。失蹤的人數，沒有人敢立刻清點。",
               },
       },
@@ -742,6 +1238,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s14: {
+    art: {
+      file: "sirens-storm.png",
+      caption: "金角牛群在雷雲下低頭吃草，飢餓則替禁令尋找裂縫。",
+      sigil: "牛",
+      focal: "76% 46%",
+    },
     index: 14,
     chapter: "第十四歌｜禁令",
     location: "太陽神之島",
@@ -768,7 +1270,7 @@ const SCENES: Record<string, Scene> = {
                 delta: { hearts: -1, wrath: 2 },
                 effects: [
                   { type: "item", itemId: "rations", amount: -1 },
-                  { type: "casualties", count: 1 },
+                  { type: "casualties", count: 1, causeId: "starvation" },
                 ],
                 result: "禁令在夜裡被打破。你醒來時，一名飢餓過度的水手已不再呼吸，祭火也已點燃。",
               },
@@ -799,6 +1301,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s15: {
+    art: {
+      file: "sirens-storm.png",
+      caption: "雷光先把船槳照白，下一瞬便只剩木片與伸向浪外的手。",
+      sigil: "雷",
+      focal: "50% 58%",
+    },
     index: 15,
     chapter: "第十五歌｜雷霆",
     location: "破碎的海",
@@ -825,9 +1333,13 @@ const SCENES: Record<string, Scene> = {
                 delta: { hearts: 1 },
                 effects: [
                   { type: "clearCargo" },
-                  { type: "casualties", count: 99 },
+                  {
+                    type: "casualties",
+                    count: Math.max(0, aboardCrew(state).length - 2),
+                    causeId: "thunderWreck",
+                  },
                 ],
-                result: "你抓住許多手，仍有更多手滑進黑水。醒來時，只剩陌生的沙。",
+                result: "你抓住許多手，仍有更多手滑進黑水。醒來時，你看不見其餘木筏，也不知道還有誰被潮送上岸。",
               },
       },
       {
@@ -838,7 +1350,12 @@ const SCENES: Record<string, Scene> = {
           delta: { wit: 1, hearts: -2 },
           effects: [
             { type: "clearCargo" },
-            { type: "casualties", count: 99 },
+            {
+              type: "casualties",
+              count: 99,
+              candidates: MORTAL_CREW_IDS,
+              causeId: "thunderWreck",
+            },
           ],
           result: "你把自己綁在斷桅上。海在四周合攏，沒有第二道呼吸聲。",
         },
@@ -853,7 +1370,12 @@ const SCENES: Record<string, Scene> = {
                 delta: { wrath: 1 },
                 effects: [
                   { type: "clearCargo" },
-                  { type: "casualties", count: 99 },
+                  {
+                    type: "casualties",
+                    count: 99,
+                    candidates: MORTAL_CREW_IDS,
+                    causeId: "thunderWreck",
+                  },
                 ],
                 result: "海接受了你的挑戰。",
               }
@@ -862,7 +1384,12 @@ const SCENES: Record<string, Scene> = {
                 delta: { wrath: 1 },
                 effects: [
                   { type: "clearCargo" },
-                  { type: "casualties", count: 99 },
+                  {
+                    type: "casualties",
+                    count: 99,
+                    candidates: MORTAL_CREW_IDS,
+                    causeId: "thunderWreck",
+                  },
                 ],
                 result: "雷霆擦過你落下。海神暫時把債留到下一次浪頭。",
               },
@@ -870,13 +1397,21 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s16: {
+    art: {
+      file: "islands.png",
+      caption: "沒有季節的海岸許諾永生，也把伊薩卡磨成夢裡的細線。",
+      sigil: "永",
+      focal: "60% 52%",
+    },
     index: 16,
     chapter: "第十六歌｜永生",
     location: "卡呂普索之岸",
     title: "沒有季節的七年",
-    body: [
+    body: (state) => [
       "七年沒有季節。女神許你不老的身體，以及一張永遠不會空下來的床。",
-      "伊薩卡只剩夢裡的一小塊海岸。夢不會變老，人會。",
+      aboardCrew(state).length > 0
+        ? "你以為自己是唯一倖存者；直到遠岸升起同伴的炊煙。伊薩卡只剩夢裡的一小塊海岸，他們卻仍在修船。"
+        : "伊薩卡只剩夢裡的一小塊海岸。夢不會變老，人會。",
     ],
     choices: [
       {
@@ -910,12 +1445,18 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s17: {
+    art: {
+      file: "homecoming.png",
+      caption: "陌生火堆等待一個版本，而死者姓名在每次省略裡重新沉沒。",
+      sigil: "憶",
+      focal: "26% 46%",
+    },
     index: 17,
     chapter: "第十七歌｜故事",
     location: "費埃克斯人的火堆",
     title: "你要怎麼被記住",
     body: (state) =>
-      state.flags.fleetHome
+      state.flags.fleetHome || aboardCrew(state).length > 0
         ? [
             "陌生海岸的火堆旁，同伴第一次不等命令，只等你說實話。",
             "他們知道每一場勝利的代價，也知道哪些代價原可避免。",
@@ -943,7 +1484,7 @@ const SCENES: Record<string, Scene> = {
           next: "s18",
           delta: { wit: 1, hearts: -1 },
           flags: ["perfectLegend"],
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "untreatedWound" }],
           result: "孩子們睜大眼睛，大人們點頭；一名傷重的水手在你講到勝利時停止呼吸。只有火焰知道你省略了誰。",
         },
       },
@@ -980,6 +1521,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s18: {
+    art: {
+      file: "homecoming.png",
+      caption: "故土藏在霧裡，乞丐披風替返鄉的王保守最後一個名字。",
+      sigil: "霧",
+      focal: "34% 52%",
+    },
     index: 18,
     chapter: "第十八歌｜故土",
     location: "伊薩卡",
@@ -1020,6 +1567,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s19: {
+    art: {
+      file: "homecoming.png",
+      caption: "骨頭飛過宴席，帷幕後的目光衡量一位陌生人的忍耐。",
+      sigil: "忍",
+      focal: "43% 48%",
+    },
     index: 19,
     chapter: "第十九歌｜忍耐",
     location: "宮中宴席",
@@ -1060,9 +1613,27 @@ const SCENES: Record<string, Scene> = {
           result: "帷幕沒有掀開。片刻後，門外多了兩名忠誠的守衛。",
         },
       },
+      {
+        label: "這一次，相信卡珊德拉指出的門",
+        detail: "先疏散僕役與侍女，再從預言裡沒有染血的入口靠近舊弓。",
+        tag: "船員能力",
+        visible: (state) => hasCrew(state, "cassandra"),
+        outcome: {
+          next: "s21",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["palaceEvacuated", "heardTheWarning"],
+          result: "卡珊德拉指出廚房後一扇沒有人看守的門。僕役先離開獵網，你才走進去。",
+        },
+      },
     ],
   },
   s20: {
+    art: {
+      file: "homecoming.png",
+      caption: "海灘上的火把照見父子，也照見伊薩卡已長出的新領袖。",
+      sigil: "盟",
+      focal: "52% 56%",
+    },
     index: 20,
     chapter: "第二十歌｜盟誓",
     location: "伊薩卡海灘",
@@ -1098,13 +1669,19 @@ const SCENES: Record<string, Scene> = {
           next: "s22",
           delta: { hearts: 1, wrath: 1 },
           flags: ["nightRaid"],
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "nightRaid" }],
           result: "火把一支支亮起，一個熟悉的名字倒在第一輪箭雨裡。你知道這種光照不見戰爭之後。",
         },
       },
     ],
   },
   s21: {
+    art: {
+      file: "homecoming.png",
+      caption: "舊弓記得掌紋，一支箭把十二個斧孔連成回家的證明。",
+      sigil: "弓",
+      focal: "61% 47%",
+    },
     index: 21,
     chapter: "第二十一歌｜舊弓",
     location: "宮殿大廳",
@@ -1146,6 +1723,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   s22: {
+    art: {
+      file: "homecoming.png",
+      caption: "宮門與廣場彼此對峙，鄰居的名字比任何怪物更難射穿。",
+      sigil: "門",
+      focal: "70% 52%",
+    },
     index: 22,
     chapter: "第二十二歌｜城門",
     location: "伊薩卡廣場",
@@ -1161,7 +1744,7 @@ const SCENES: Record<string, Scene> = {
         outcome: {
           next: "s23",
           delta: { hearts: 1, wrath: 1 },
-          effects: [{ type: "casualties", count: 1 }],
+          effects: [{ type: "casualties", count: 1, causeId: "ithacaDuel" }],
           result: "首領倒下時，你的一名水手也倒在廣場。其餘人放下武器，不是敬畏你，是害怕下一個名字。",
         },
       },
@@ -1182,13 +1765,19 @@ const SCENES: Record<string, Scene> = {
           next: "s23",
           delta: { wit: 1, wrath: 2 },
           flags: ["stormedGate"],
-          effects: [{ type: "casualties", count: 2 }],
+          effects: [{ type: "casualties", count: 2, causeId: "palaceAssault" }],
           result: "木門在日出前裂開，兩個熟悉的名字留在門外。你聞到與特洛伊相同的煙。",
         },
       },
     ],
   },
   s23: {
+    art: {
+      file: "homecoming.png",
+      caption: "最後一支箭仍留在弦上，等待你決定王位是否也能成為家。",
+      sigil: "箭",
+      focal: "78% 48%",
+    },
     index: 23,
     chapter: "終歌｜歸來",
     location: "橄欖木柱前",
@@ -1212,7 +1801,9 @@ const SCENES: Record<string, Scene> = {
         detail: "把王的復仇，變成一座島共同承擔的法律。",
         outcome: (state) => {
           if (
-            state.flags.fleetHome &&
+            (state.flags.fleetHome ||
+              (state.flags.agamemnonLesson &&
+                (state.flags.palaceEvacuated || hasCrew(state, "cassandra")))) &&
             aboardCrew(state).length >= 3 &&
             state.stats.wit >= 5 &&
             state.stats.hearts >= 5 &&
@@ -1257,6 +1848,12 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   e1: {
+    art: {
+      file: "endings.png",
+      caption: "橄欖木仍從婚床下生長，放下的弓讓兩個等待的人重新靠近。",
+      sigil: "床",
+      focal: "25% 50%",
+    },
     index: 24,
     chapter: "結局 I",
     location: "伊薩卡",
@@ -1269,6 +1866,12 @@ const SCENES: Record<string, Scene> = {
     ending: { number: "I / V", epithet: "你回到了家，也保住了回家後的自己。" },
   },
   e2: {
+    art: {
+      file: "endings.png",
+      caption: "王座回到原主手中，空曠大廳卻把勝利的回聲放得更冷。",
+      sigil: "血",
+      focal: "38% 46%",
+    },
     index: 24,
     chapter: "結局 II",
     location: "血洗的大廳",
@@ -1281,30 +1884,52 @@ const SCENES: Record<string, Scene> = {
     ending: { number: "II / V", epithet: "戰士勝利了，丈夫沒有。" },
   },
   e3: {
+    art: {
+      file: "endings.png",
+      caption: "不老的海岸每天迎來同一道光，歸途則在永恆裡失去方向。",
+      sigil: "囚",
+      focal: "50% 42%",
+    },
     index: 24,
     chapter: "結局 III",
     location: "沒有季節的島",
     title: "不老的囚徒",
-    body: [
+    body: (state) => [
       "歲月不再傷害你，伊薩卡則慢慢變成一個記錯的名字。海每天帶來相同的光。",
-      "你永遠不會死，也永遠沒有抵達的那一天。",
+      aboardCrew(state).length > 0
+        ? "同伴沒有接受你的永生。他們在沒有船長的情況下表決、修船，決定把能老去的人生帶回伊薩卡。"
+        : "你永遠不會死，也永遠沒有抵達的那一天。",
     ],
     choices: [],
     ending: { number: "III / V", epithet: "你戰勝了死亡，也失去了歸途。" },
   },
   e4: {
+    art: {
+      file: "endings.png",
+      caption: "浪牆在名字上方合攏，大海替挑戰者留下沒有碑文的墓。",
+      sigil: "債",
+      focal: "63% 46%",
+    },
     index: 24,
     chapter: "結局 IV",
     location: "海神的深處",
     title: "海神收債",
-    body: [
-      "浪牆合起，船與名字一同消失。大海沒有墓碑，也不替國王保留位置。",
-      "多年以後，人們只記得一位自稱「無人」的王。",
+    body: (state) => [
+      "浪牆合起，黑船與凡人的名字一同消失。大海沒有墓碑，也不替國王保留位置。",
+      aboardCrew(state).length > 0
+        ? "神話船員被海送往不同岸邊。他們沒有救回奧德修斯，卻各自帶走一小段真相。"
+        : "多年以後，人們只記得一位自稱「無人」的王。",
     ],
     choices: [],
     ending: { number: "IV / V", epithet: "有些挑戰，海會親自回答。" },
   },
   e5: {
+    art: {
+      file: "endings.png",
+      caption: "宮門由倖存者共同推開，新伊薩卡從眾人的證詞裡開始。",
+      sigil: "新",
+      focal: "75% 50%",
+    },
     index: 24,
     chapter: "結局 V",
     location: "重新打開的宮門",
@@ -1338,9 +1963,10 @@ function normalizeGameState(value: unknown): GameState {
   const fleet = normalizeFleetState(value);
   const statsSource = isRecord(value.stats) ? value.stats : {};
   const flagsSource = isRecord(value.flags) ? value.flags : {};
-  const flags = Object.fromEntries(
-    Object.entries(flagsSource).filter(([, enabled]) => enabled === true),
-  );
+  const flags: Record<string, boolean> = {};
+  Object.entries(flagsSource).forEach(([flag, enabled]) => {
+    if (enabled === true) flags[flag] = true;
+  });
   const cargo = { ...fleet.cargo };
   if (flags.tideMap && !cargo.sirenScore) cargo.sirenScore = 1;
 
@@ -1375,7 +2001,7 @@ function normalizeGameState(value: unknown): GameState {
     : [];
 
   return {
-    version: 2,
+    version: 3,
     started: value.started === true,
     sceneId:
       typeof value.sceneId === "string" && SCENES[value.sceneId]
@@ -1395,6 +2021,7 @@ function normalizeGameState(value: unknown): GameState {
     flags,
     crew: fleet.crew,
     cargo,
+    crewLosses: fleet.crewLosses,
     history,
     lastResult: typeof value.lastResult === "string" ? value.lastResult : "",
     lastFleetEvents,
@@ -1428,22 +2055,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
-      try {
-        const saved =
-          window.localStorage.getItem(STORAGE_KEY) ??
-          window.localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (saved) {
-          const parsed = normalizeGameState(JSON.parse(saved));
-          setState(parsed);
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      let restored: GameState | null = null;
+      for (const key of [STORAGE_KEY, V2_STORAGE_KEY, V1_STORAGE_KEY]) {
+        const saved = window.localStorage.getItem(key);
+        if (!saved) continue;
+        try {
+          restored = normalizeGameState(JSON.parse(saved));
+          break;
+        } catch {
+          continue;
         }
-      } catch {
-        window.localStorage.removeItem(STORAGE_KEY);
-        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-      } finally {
-        setHydrated(true);
       }
+
+      if (restored) {
+        setState(restored);
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+          window.localStorage.removeItem(V2_STORAGE_KEY);
+          window.localStorage.removeItem(V1_STORAGE_KEY);
+        } catch {
+          // Keep the older save when the browser cannot persist the upgrade.
+        }
+      }
+      setHydrated(true);
     }, 0);
 
     return () => window.clearTimeout(loadSavedVoyage);
@@ -1472,6 +2106,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   );
   const cargoSlots = occupiedCargoSlots(state);
+  const endingId = scene.ending ? (state.sceneId as EndingId) : null;
+  const survivorEpilogues = endingId
+    ? buildSurvivorEpilogues(state, endingId)
+    : [];
   const progress = Math.min(100, Math.round((scene.index / 23) * 100));
   const heroSrc = assetBase + "/images/odyssey-hero.png";
 
@@ -1481,7 +2119,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   function restartVoyage() {
     window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    window.localStorage.removeItem(V2_STORAGE_KEY);
+    window.localStorage.removeItem(V1_STORAGE_KEY);
     setShareStatus("分享結局");
     setManifestOpen(false);
     setState(createInitialState());
@@ -1507,7 +2146,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       outcome.flags?.forEach((flag) => {
         nextFlags[flag] = true;
       });
-      const fleet = applyFleetEffects(current, outcome.effects);
+      const fleet = applyFleetEffects(current, outcome.effects, {
+        scene: currentScene.title,
+      });
 
       return {
         ...current,
@@ -1516,6 +2157,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         flags: nextFlags,
         crew: fleet.crew,
         cargo: fleet.cargo,
+        crewLosses: fleet.crewLosses,
         history: [
           ...current.history,
           { scene: currentScene.title, choice: choice.label },
@@ -1707,7 +2349,21 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               {fallenCrew.length > 0 && (
                 <div className="fallen-strip">
                   <span>未歸者</span>
-                  <p>{fallenCrew.map((crewId) => CREW_CATALOG[crewId].name).join(" · ")}</p>
+                  <ul>
+                    {fallenCrew.map((crewId) => {
+                      const loss = state.crewLosses[crewId] ?? {
+                        causeId: "legacyUnknown" as const,
+                        scene: "舊航程",
+                      };
+                      return (
+                        <li key={crewId}>
+                          <strong>{CREW_CATALOG[crewId].name}</strong>
+                          <small>{CREW_LOSS_CATALOG[loss.causeId].label}</small>
+                          <i>{loss.scene}</i>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               )}
             </section>
@@ -1779,6 +2435,20 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </div>
             )}
 
+            <figure className="event-art">
+              <img
+                src={assetBase + "/images/events/" + scene.art.file}
+                alt=""
+                style={{ objectPosition: scene.art.focal }}
+              />
+              <figcaption>
+                <span className="event-art__sigil" aria-hidden="true">
+                  {scene.art.sigil}
+                </span>
+                <p>{scene.art.caption}</p>
+              </figcaption>
+            </figure>
+
             <div className="story-card__heading">
               <p className="eyebrow">{scene.location}</p>
               {scene.ending && <span className="ending-number">{scene.ending.number}</span>}
@@ -1792,7 +2462,34 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             {scene.ending ? (
               <div className="ending-actions">
                 <p className="ending-epithet">{scene.ending.epithet}</p>
-                <div>
+                <section className="survivor-epilogues" aria-labelledby="survivor-title">
+                  <header>
+                    <div>
+                      <span>AFTER THE ODYSSEY</span>
+                      <h2 id="survivor-title">倖存者尾聲</h2>
+                    </div>
+                    <strong>{survivorEpilogues.length} 人</strong>
+                  </header>
+                  {survivorEpilogues.length > 0 ? (
+                    <div className="survivor-grid">
+                      {survivorEpilogues.map((epilogue) => (
+                        <article key={epilogue.crewId}>
+                          <span>{epilogue.sigil}</span>
+                          <div>
+                            <h3>{epilogue.name}</h3>
+                            <small>{epilogue.role}</small>
+                            <p>{epilogue.text}</p>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="survivor-empty">
+                      船員區沒有倖存者。只有航海日誌裡的死因，證明他們曾與你同行。
+                    </p>
+                  )}
+                </section>
+                <div className="ending-buttons">
                   <button className="primary-cta primary-cta--small" type="button" onClick={restartVoyage}>
                     再走一次歸途 <span aria-hidden="true">↻</span>
                   </button>
