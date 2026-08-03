@@ -6,31 +6,31 @@ const socialImage = new URL("og.png", siteUrl).toString();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "奧德賽：歸途｜互動冒險",
+  title: "Odysseus｜互動冒險",
   description:
     "踏上奧德修斯的歸途。你的智謀、人心與眾神之怒，將決定伊薩卡是否仍是家。",
-  applicationName: "奧德賽：歸途",
-  authors: [{ name: "ODISIS" }],
+  applicationName: "Odysseus",
+  authors: [{ name: "Odysseus" }],
   alternates: { canonical: siteUrl },
   openGraph: {
-    title: "奧德賽：歸途",
+    title: "Odysseus",
     description: "戰爭結束了。回家，才是考驗。",
     url: siteUrl,
-    siteName: "ODISIS",
+    siteName: "Odysseus",
     locale: "zh_TW",
     type: "website",
     images: [
       {
         url: socialImage,
-        width: 1742,
-        height: 909,
-        alt: "ODISIS — The Long Way Home",
+        width: 1734,
+        height: 907,
+        alt: "Odysseus — The Long Way Home",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "奧德賽：歸途",
+    title: "Odysseus",
     description: "戰爭結束了。回家，才是考驗。",
     images: [socialImage],
   },

@@ -2171,12 +2171,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   async function shareEnding() {
     const text =
-      "我在《奧德賽：歸途》抵達了「" +
+      "我在《Odysseus》抵達了「" +
       scene.title +
       "」——你的選擇會把你帶到哪裡？";
     try {
       if (navigator.share) {
-        await navigator.share({ title: "奧德賽：歸途", text, url: location.href });
+        await navigator.share({ title: "Odysseus", text, url: location.href });
       } else {
         await navigator.clipboard.writeText(text + " " + location.href);
         setShareStatus("已複製連結");
@@ -2199,9 +2199,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       {!state.started ? (
         <section className="landing" aria-labelledby="landing-title">
           <header className="brand-row">
-            <a className="wordmark" href="#top" aria-label="ODISIS 首頁">
+            <a className="wordmark" href="#top" aria-label="Odysseus 首頁">
               <span className="wordmark__mark">O</span>
-              <span>ODISIS</span>
+              <span>Odysseus</span>
             </a>
             <span className="edition">一段原創互動史詩</span>
           </header>
@@ -2244,7 +2244,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           <header className="voyage__header">
             <button className="wordmark wordmark--button" type="button" onClick={restartVoyage}>
               <span className="wordmark__mark">O</span>
-              <span>ODISIS</span>
+              <span>Odysseus</span>
             </button>
             <div className="voyage__chapter">
               <span>{scene.chapter}</span>
