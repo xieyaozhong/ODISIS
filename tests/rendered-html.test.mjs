@@ -25,8 +25,8 @@ test("exports a complete Odyssey game shell", async () => {
   ]);
 
   assert.match(html, /<html lang="zh-Hant"/i);
-  assert.match(html, /奧德賽：歸途/);
-  assert.match(html, /ODISIS/);
+  assert.match(html, /Odysseus/);
+  assert.doesNotMatch(html, />ODISIS</);
   assert.match(component, /戰爭結束了/);
   assert.match(component, /取材自荷馬史詩《奧德賽》/);
   assert.match(component, /localStorage/);
