@@ -801,6 +801,221 @@ h1:focus-visible {
   color: rgba(238, 232, 219, 0.18);
 }
 
+.fleet-watch__meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fleet-watch__meters article {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid rgba(140, 165, 160, 0.2);
+  background: rgba(140, 165, 160, 0.045);
+}
+
+.fleet-watch__meters article[data-severity="critical"] {
+  border-color: rgba(201, 104, 88, 0.45);
+  background: rgba(181, 93, 77, 0.09);
+}
+
+.fleet-watch__meters article > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.fleet-watch__meters span,
+.fleet-watch__meters strong,
+.fleet-watch__meters small {
+  display: block;
+}
+
+.fleet-watch__meters span {
+  color: rgba(238, 232, 219, 0.43);
+  font-size: 0.46rem;
+  letter-spacing: 0.08em;
+}
+
+.fleet-watch__meters strong {
+  color: var(--paper);
+  font-family: Georgia, serif;
+  font-size: 0.65rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.fleet-watch__meters i {
+  display: block;
+  height: 2px;
+  margin: 7px 0 5px;
+  overflow: hidden;
+  background: rgba(238, 232, 219, 0.11);
+}
+
+.fleet-watch__meters i b {
+  display: block;
+  height: 100%;
+  background: #86aca6;
+  transition: width 380ms ease;
+}
+
+.fleet-watch__meters article[data-severity="critical"] i b {
+  background: #d98779;
+}
+
+.fleet-watch__meters small {
+  color: rgba(238, 232, 219, 0.42);
+  font-size: 0.45rem;
+  letter-spacing: 0.035em;
+}
+
+.fleet-watch__relationships {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 9px 0 0;
+  color: rgba(238, 232, 219, 0.46);
+  font-size: 0.48rem;
+}
+
+.fleet-watch__relationships > span {
+  margin-right: 2px;
+  color: rgba(238, 232, 219, 0.42);
+  letter-spacing: 0.11em;
+}
+
+.fleet-watch__relationships b {
+  padding: 3px 5px;
+  border: 1px solid rgba(148, 187, 169, 0.27);
+  color: #a8cfbd;
+  font-size: 0.45rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.fleet-watch__relationships b[data-tone="tension"] {
+  border-color: rgba(209, 168, 91, 0.3);
+  color: #dfbc77;
+}
+
+.fleet-watch__supports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.fleet-watch__supports > span {
+  margin-right: 2px;
+  color: rgba(238, 232, 219, 0.42);
+  font-size: 0.48rem;
+  letter-spacing: 0.11em;
+}
+
+.fleet-watch__supports em {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid rgba(140, 165, 160, 0.27);
+  background: rgba(140, 165, 160, 0.055);
+  color: rgba(183, 215, 205, 0.84);
+  font-size: 0.45rem;
+  font-style: normal;
+  letter-spacing: 0.025em;
+  line-height: 1.35;
+}
+
+.fleet-watch__supports i {
+  color: var(--bronze-bright);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.52rem;
+  font-style: normal;
+}
+
+.fleet-watch__risks {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fleet-watch__risks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  padding: 8px;
+  border-left: 2px solid rgba(225, 182, 117, 0.55);
+  background: rgba(225, 182, 117, 0.055);
+}
+
+.fleet-watch__risks li[data-severity="critical"] {
+  border-left-color: #cf8276;
+  background: rgba(181, 93, 77, 0.08);
+}
+
+.fleet-watch__risks li > span {
+  padding-top: 1px;
+  color: var(--bronze-bright);
+  font-size: 0.43rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.fleet-watch__risks li[data-severity="critical"] > span {
+  color: #e19a8d;
+}
+
+.fleet-watch__risks li > div {
+  min-width: 0;
+}
+
+.fleet-watch__risks strong,
+.fleet-watch__risks small {
+  display: block;
+}
+
+.fleet-watch__risks strong {
+  color: rgba(238, 232, 219, 0.85);
+  font-size: 0.56rem;
+  font-weight: 600;
+}
+
+.fleet-watch__risks small {
+  margin-top: 3px;
+  color: rgba(238, 232, 219, 0.45);
+  font-size: 0.48rem;
+  line-height: 1.45;
+}
+
+.fleet-watch__risks i {
+  max-width: 52px;
+  overflow: hidden;
+  color: rgba(225, 182, 117, 0.78);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.5rem;
+  font-style: normal;
+  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-watch__clear {
+  margin: 10px 0 0;
+  padding: 9px;
+  border-left: 2px solid rgba(140, 165, 160, 0.58);
+  background: rgba(140, 165, 160, 0.055);
+  color: rgba(190, 215, 207, 0.76);
+  font-size: 0.53rem;
+  line-height: 1.5;
+}
+
 .wake-log {
   margin: 0 14px 16px;
   padding: 14px 0 0 10px;
@@ -2406,6 +2621,260 @@ h1:focus-visible {
   line-height: 1.65;
 }
 
+.voyage-chronicle {
+  margin-bottom: 26px;
+  padding: 20px 18px 18px;
+  border: 1px solid rgba(135, 180, 186, 0.28);
+  background:
+    linear-gradient(125deg, rgba(66, 124, 138, 0.14), transparent 48%),
+    rgba(15, 34, 41, 0.34);
+}
+
+.voyage-chronicle__header,
+.voyage-chronicle__ledger,
+.voyage-chronicle__stats,
+.voyage-chronicle__relics {
+  display: flex;
+}
+
+.voyage-chronicle__header {
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(168, 207, 207, 0.18);
+}
+
+.voyage-chronicle__header p,
+.voyage-chronicle__header h2,
+.voyage-chronicle__header strong {
+  margin: 0;
+}
+
+.voyage-chronicle__header p,
+.voyage-chronicle__section > span,
+.voyage-chronicle__crew span,
+.voyage-chronicle__replay > span {
+  color: rgba(162, 205, 209, 0.59);
+  font-size: 0.49rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.voyage-chronicle__header h2 {
+  margin-top: 3px;
+  color: var(--paper);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.voyage-chronicle__header strong {
+  flex: 0 0 auto;
+  color: #a9d6d4;
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+}
+
+.voyage-chronicle__ledger {
+  gap: 0;
+  margin: 14px 0 10px;
+}
+
+.voyage-chronicle__ledger span {
+  flex: 1;
+  padding: 0 9px;
+  border-left: 1px solid rgba(168, 207, 207, 0.17);
+  color: rgba(230, 237, 231, 0.62);
+  font-size: 0.56rem;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.voyage-chronicle__ledger span:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.voyage-chronicle__ledger span:last-child {
+  padding-right: 0;
+}
+
+.voyage-chronicle__ledger b {
+  display: block;
+  color: #d8e9de;
+  font-family: Georgia, "Noto Serif TC", serif;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.voyage-chronicle__stats {
+  gap: 7px;
+  padding: 10px 0 15px;
+}
+
+.voyage-chronicle__stats span {
+  flex: 1;
+  padding: 8px 6px;
+  border: 1px solid rgba(168, 207, 207, 0.16);
+  background: rgba(2, 14, 19, 0.25);
+  text-align: center;
+}
+
+.voyage-chronicle__stats small,
+.voyage-chronicle__stats strong,
+.voyage-chronicle__stats i {
+  display: block;
+}
+
+.voyage-chronicle__stats small {
+  color: rgba(229, 236, 228, 0.56);
+  font-size: 0.52rem;
+}
+
+.voyage-chronicle__stats strong {
+  margin-top: 2px;
+  color: #d7e8db;
+  font-family: Georgia, "Noto Serif TC", serif;
+  font-size: 1.04rem;
+  font-weight: 400;
+}
+
+.voyage-chronicle__stats i {
+  display: inline;
+  margin-left: 1px;
+  color: rgba(170, 205, 204, 0.56);
+  font-family: "Noto Sans TC", sans-serif;
+  font-size: 0.49rem;
+  font-style: normal;
+}
+
+.voyage-chronicle__section {
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(168, 207, 207, 0.14);
+}
+
+.voyage-chronicle__section ul {
+  display: grid;
+  gap: 8px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voyage-chronicle__section li {
+  padding-left: 10px;
+  border-left: 2px solid rgba(142, 200, 199, 0.45);
+}
+
+.voyage-chronicle__section strong,
+.voyage-chronicle__section p {
+  margin: 0;
+}
+
+.voyage-chronicle__section strong {
+  color: rgba(236, 239, 229, 0.9);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.voyage-chronicle__section p,
+.voyage-chronicle__crew,
+.voyage-chronicle__replay p {
+  color: rgba(226, 236, 229, 0.57);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.61rem;
+  line-height: 1.65;
+}
+
+.voyage-chronicle__section p {
+  margin-top: 3px;
+}
+
+.voyage-chronicle__crew {
+  margin: 14px 0 0;
+  padding-top: 13px;
+  border-top: 1px solid rgba(168, 207, 207, 0.14);
+}
+
+.voyage-chronicle__crew span {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.voyage-chronicle__relics {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.voyage-chronicle__relics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px 5px 5px;
+  border: 1px solid rgba(207, 180, 117, 0.27);
+  color: rgba(234, 223, 188, 0.8);
+  font-size: 0.52rem;
+}
+
+.voyage-chronicle__relics i {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid rgba(219, 189, 121, 0.45);
+  border-radius: 50%;
+  color: #e3c57b;
+  font-family: "Noto Serif TC", serif;
+  font-size: 0.48rem;
+  font-style: normal;
+}
+
+.voyage-chronicle__replay {
+  margin-top: 15px;
+  padding: 12px 13px;
+  border-left: 2px solid rgba(212, 174, 99, 0.67);
+  background: rgba(113, 80, 33, 0.13);
+}
+
+.voyage-chronicle__replay > span,
+.voyage-chronicle__replay strong,
+.voyage-chronicle__replay p {
+  display: block;
+}
+
+.voyage-chronicle__replay strong {
+  margin-top: 4px;
+  color: #e0c17a;
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.66rem;
+}
+
+.voyage-chronicle__replay p {
+  margin: 5px 0 0;
+}
+.voyage-chronicle__replay button {
+  margin-top: 11px;
+  padding: 7px 0 5px;
+  border: 0;
+  border-bottom: 1px solid rgba(224, 193, 122, 0.5);
+  background: transparent;
+  color: #e0c17a;
+  cursor: pointer;
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.61rem;
+  letter-spacing: 0.06em;
+}
+
+.voyage-chronicle__replay button:hover {
+  border-color: var(--paper);
+  color: var(--paper);
+}
+
 .survivor-epilogues {
   margin-bottom: 26px;
   padding: 18px;
@@ -3069,48 +3538,4 @@ h1:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-
-/* MOIRA_DIAL_DELTA_PREVIEW */
-.choice-delta-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-}
-
-.choice-delta-preview em,
-.choice-delta-preview i {
-  display: inline-flex;
-  align-items: center;
-  min-height: 19px;
-  padding: 2px 6px;
-  border: 1px solid rgba(225, 182, 117, 0.24);
-  font-size: 0.52rem;
-  font-style: normal;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-
-.choice-delta-preview em {
-  color: #e1b675;
-  background: rgba(191, 140, 84, 0.1);
-}
-
-.choice-delta-preview i[data-direction="up"] {
-  color: #9ed6b2;
-  border-color: rgba(110, 190, 143, 0.3);
-  background: rgba(67, 134, 94, 0.12);
-}
-
-.choice-delta-preview i[data-direction="down"] {
-  color: #ef9b86;
-  border-color: rgba(213, 103, 82, 0.32);
-  background: rgba(151, 64, 51, 0.13);
-}
-
-.choice-delta-preview i[data-direction="flat"] {
-  color: rgba(238, 232, 219, 0.6);
 }

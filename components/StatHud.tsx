@@ -2,14 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./StatHud.module.css";
-
-type StatKey = "wit" | "hearts" | "wrath";
-type RiskLevel = "stable" | "warning" | "critical" | "protected";
+import {
+  getStatRiskCopy,
+  getStatRiskLevel,
+  STAT_RISK_META,
+  type StatExtreme,
+  type StatRiskKey as StatKey,
+} from "./stat-risk.ts";
 
 type StatSnapshot = {
   started: boolean;
   stats: Record<StatKey, number>;
-  triggered: StatKey[];
+  triggered: Array<{ stat: StatKey; extreme: StatExtreme }>;
   heartsProtected: boolean;
 };
 
@@ -32,27 +36,6 @@ const ROMANCE_SHIELD_PAIRS = [
   { flag: "romanceYoungShores", crew: ["nausicaa", "telemachus"] },
 ] as const;
 
-const STAT_META: Record<
-  StatKey,
-  { label: string; lowEvent: string; highEvent: string }
-> = {
-  wit: {
-    label: "智謀",
-    lowEvent: "迷失航向",
-    highEvent: "算盡眾人",
-  },
-  hearts: {
-    label: "人心",
-    lowEvent: "眾叛親離",
-    highEvent: "盲從成災",
-  },
-  wrath: {
-    label: "神怒",
-    lowEvent: "失去敬畏",
-    highEvent: "海神收債",
-  },
-};
-
 function normalizeStat(value: unknown) {
   if (typeof value !== "number" || !Number.isFinite(value)) return 5;
   return Math.max(0, Math.min(10, Math.round(value)));
@@ -68,7 +51,7 @@ function readSnapshot(): StatSnapshot | null {
         started?: unknown;
         stats?: Partial<Record<StatKey, unknown>>;
         pendingConsequence?: {
-          statBacklashes?: Array<{ stat?: unknown }>;
+          statBacklashes?: Array<{ stat?: unknown; extreme?: unknown }>;
         } | null;
         flags?: Record<string, unknown>;
         crew?: Record<string, unknown>;
@@ -78,11 +61,18 @@ function readSnapshot(): StatSnapshot | null {
         parsed.pendingConsequence?.statBacklashes,
       )
         ? parsed.pendingConsequence.statBacklashes
-            .map((event) => event?.stat)
-            .filter(
-              (stat): stat is StatKey =>
-                stat === "wit" || stat === "hearts" || stat === "wrath",
-            )
+            .map((event) => {
+              const stat = event?.stat;
+              const extreme = event?.extreme;
+              if (
+                (stat !== "wit" && stat !== "hearts" && stat !== "wrath") ||
+                (extreme !== "minimum" && extreme !== "maximum")
+              ) {
+                return null;
+              }
+              return { stat, extreme };
+            })
+            .filter((event): event is { stat: StatKey; extreme: StatExtreme } => Boolean(event))
         : [];
 
       const flags = parsed.flags ?? {};
@@ -100,7 +90,13 @@ function readSnapshot(): StatSnapshot | null {
           hearts: normalizeStat(stats.hearts),
           wrath: normalizeStat(stats.wrath),
         },
-        triggered: [...new Set(triggered)],
+        triggered: triggered.filter(
+          (event, index) =>
+            triggered.findIndex(
+              (candidate) =>
+                candidate.stat === event.stat && candidate.extreme === event.extreme,
+            ) === index,
+        ),
         heartsProtected,
       };
     } catch {
@@ -109,53 +105,6 @@ function readSnapshot(): StatSnapshot | null {
   }
 
   return null;
-}
-
-function getRiskLevel(
-  value: number,
-  wasTriggered: boolean,
-  protectedExtreme = false,
-): RiskLevel {
-  if (protectedExtreme && (value === 0 || value === 10)) return "protected";
-  if (wasTriggered || value === 0 || value === 10) return "critical";
-  if (value <= 2 || value >= 8) return "warning";
-  return "stable";
-}
-
-function getRiskCopy(
-  key: StatKey,
-  value: number,
-  level: RiskLevel,
-) {
-  const meta = STAT_META[key];
-  const eventName = value <= 2 ? meta.lowEvent : meta.highEvent;
-
-  if (level === "protected") {
-    return {
-      state: "熱戀守護",
-      detail: "人心極值不觸發反噬",
-    };
-  }
-
-  if (level === "critical") {
-    return {
-      state: "反噬觸發",
-      detail: `已觸發：${eventName}`,
-    };
-  }
-
-  if (level === "warning") {
-    const boundary = value <= 2 ? 0 : 10;
-    return {
-      state: `距極值 ${Math.abs(boundary - value)}`,
-      detail: `接近：${eventName}`,
-    };
-  }
-
-  return {
-    state: "穩定",
-    detail: "極值 0 / 10 觸發反噬",
-  };
 }
 
 function StatIcon({ stat }: { stat: StatKey }) {
@@ -199,7 +148,7 @@ export function StatHud() {
     const sync = () => {
       const next = readSnapshot();
       const signature = next
-        ? `${next.started}:${next.stats.wit}:${next.stats.hearts}:${next.stats.wrath}:${next.triggered.join(",")}:${next.heartsProtected}`
+        ? `${next.started}:${next.stats.wit}:${next.stats.hearts}:${next.stats.wrath}:${next.triggered.map((event) => event.stat + ":" + event.extreme).join(",")}:${next.heartsProtected}`
         : "empty";
       if (signature === signatureRef.current) return;
       signatureRef.current = signature;
@@ -224,25 +173,26 @@ export function StatHud() {
     <section className={styles.hud} aria-label="極值反噬風險">
       {STAT_ORDER.map((key) => {
         const value = snapshot.stats[key];
-        const level = getRiskLevel(
+        const triggeredEvent = snapshot.triggered.find((event) => event.stat === key);
+        const level = getStatRiskLevel(
           value,
-          snapshot.triggered.includes(key),
+          Boolean(triggeredEvent),
           key === "hearts" && snapshot.heartsProtected,
         );
-        const copy = getRiskCopy(key, value, level);
+        const copy = getStatRiskCopy(key, value, level, triggeredEvent?.extreme);
 
         return (
           <article
             className={`${styles.card} ${styles[level]}`}
             data-stat={key}
             key={key}
-            aria-label={`${STAT_META[key].label} ${value}，${copy.state}，${copy.detail}`}
+            aria-label={`${STAT_RISK_META[key].label} ${value}，${copy.state}，${copy.detail}`}
           >
             <span className={styles.icon} aria-hidden="true">
               <StatIcon stat={key} />
             </span>
             <span className={styles.valueBlock}>
-              <small>{STAT_META[key].label}</small>
+              <small>{STAT_RISK_META[key].label}</small>
               <strong>{value}</strong>
             </span>
             <span className={styles.state}>

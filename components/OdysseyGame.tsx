@@ -12,6 +12,7 @@ import {
   activeRelationshipsForCrew,
   applyFleetEffects,
   aboardCrew,
+  buildFleetOperationalReport,
   buildSurvivorEpilogues,
   canRecruitCrew,
   CARGO_CAPACITY,
@@ -55,6 +56,8 @@ import {
   type StatBacklashEvent,
   type VoyageStats,
 } from "./choice-flow";
+import { buildVoyageChronicle } from "./voyage-chronicle";
+import { StatHud } from "./StatHud";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -216,6 +219,8 @@ const ROMANCE_PAIRS = [
       e3: "沒有船長的返航由他們輪流主持：一人提出異議，一人確保異議不被歷史刪去。",
       e4: "兩只綁在一起的油布書箱漂到同一片岸；獲救後，他們再沒有分開保管真相。",
       e5: "新議會替他們留下相鄰兩席，後來人分不清哪些法條是辯論，哪些其實是情書。",
+      e6: "他們共同保管沒有神席的會議紀錄：一人提出異議，一人確保異議被逐字寫下，連彼此的情書也不例外。",
+      e7: "他們輪流替第十三艘船記錄表決，總在最後留白給尚未抵達的人；愛沒有替他們取消異議，反而讓異議更溫柔。",
     },
   },
   {
@@ -230,6 +235,8 @@ const ROMANCE_PAIRS = [
       e3: "卡珊德拉看見每一場風暴，伊安瑟則讓她不必獨自承受；她們一起帶造筏隊離島。",
       e4: "預言與白蓮苦鹽把她們帶到同一塊浮木，之後每一間沉船者醫舍都有兩張床。",
       e5: "她們把預兆列入公共醫療：先見者可以被相信，病人也不再因身分決定誰先獲救。",
+      e6: "一人把最壞的未來說給眾人聽，一人替最先受傷的人留床位；她們讓公議的勇敢從承認脆弱開始。",
+      e7: "第十三艘船的醫艙總有兩盞燈：一盞照著已知的傷口，一盞照著尚未發生的風暴；她們一起守到靠岸。",
     },
   },
   {
@@ -244,6 +251,8 @@ const ROMANCE_PAIRS = [
       e3: "一段咒誓和聲撕開卡呂普索的霧，她們替凡人指出離島航線後回到自己的潮塔。",
       e4: "瑟西化鳥、利姬亞化浪，在同一塊銘名桅木旁重逢，替未歸者唱到風暴止息。",
       e5: "兩人共同主持公共潮歌塔，魔法與歌聲都必須服務靠岸者，而不再服務孤獨。",
+      e6: "她們把咒語與潮歌都交給公開聽證：沒有任何聲音能再替人下令，只有每個人都能聽見的回聲。",
+      e7: "四盞燈之外，她們在第十三艘船的夜裡合唱；歌不再誘惑誰留下，只替每個人標示可自由離開的潮口。",
     },
   },
   {
@@ -258,6 +267,8 @@ const ROMANCE_PAIRS = [
       e3: "一人讀星、一人讀浪，沒有船長的黑船仍在多年後回到伊薩卡，也把他們一起帶回。",
       e4: "兩人抱住同一截斷舵漂過浪牆；獲救後，他們再也不准任何夜哨只留一名舵手。",
       e5: "雙舵成為新航海法：重要航線必須由兩人共同決定，而他們自願承包了每一趟遠航。",
+      e6: "他們把雙舵的默契寫進新航法：任何決定方向的人，都要有能平等說出『轉向』的同行者。",
+      e7: "在第十三艘船上，一人讀星、一人讀浪；他們從不把共同掌舵誤認為替別人決定航向。",
     },
   },
   {
@@ -272,6 +283,8 @@ const ROMANCE_PAIRS = [
       e3: "他們把父輩留下的名字刻在不同船首，並肩尋找一條不必等待英雄回來的人生。",
       e4: "兩面年輕的帆在風暴後先後被找到；他們用餘生證明兩座島的故事不必由父親代寫。",
       e5: "兩人建立兩島青年航線，不接受安排好的盟約；每一次靠岸或離開，都由彼此重新選擇。",
+      e6: "他們在議事廳外替年輕人保留一張空桌，讓任何人都能先說自己的未來，而不是先聽父輩替他安排。",
+      e7: "他們不把第十三艘船稱作婚盟或王室航線；每一次重逢與分航，都仍是兩個人重新選擇的答案。",
     },
   },
 ] as const satisfies readonly RomancePair[];
@@ -1617,6 +1630,74 @@ const SCENES: Record<string, Scene> = {
       },
     ],
   },
+  op05: {
+    art: {
+      file: "proteus-egypt.png",
+      caption: "潮貝在兩張相同的臉之間低鳴，灰眼航士與海潮之女把真假交給全船，而不是交給彼此的祕密。",
+      sigil: "真名",
+      focal: "91% 38%",
+    },
+    index: 9,
+    chapter: "多人岔歌｜真名與回聲",
+    location: "法羅斯後的霧帶",
+    title: "一枚潮貝，兩種證詞",
+    triggeredBy: "eidothea",
+    body: (state) => [
+      state.flags.eidotheaTrust
+        ? "伊多忒亞已經接受每日口令與雙人見證。門忒斯卻問：規則若只靠兩名見證者記得，它是否仍會在最需要時遺失？"
+        : state.flags.eidotheaBound
+          ? "伊多忒亞遵守不變形的禁令，霧裡卻仍有人把每個陌生影子當成她。門忒斯說，壓住能力不等於消除恐懼。"
+          : "那場失控的測試仍留在每個人的眼裡。門忒斯不替任何人赦免，只把潮貝放到甲板中央，問還有誰願意被共同辨認。",
+      "潮貝能在假名靠近時低鳴；若把它磨碎，聲音可以教會全船一套回應。代價是你將失去穿越海怪時最精確的一次指引。",
+    ],
+    choices: [
+      {
+        label: "磨碎潮貝，讓每次變形都由全船回聲見證",
+        detail: "失去一道潮汐捷徑，換取重建信任與在風暴中再次使用變形能力的可能。",
+        tag: "貨艙取捨",
+        triggeredBy: "eidothea",
+        requires: (state) => hasItem(state, "tideShell"),
+        requirement: "需要伊多忒亞潮貝",
+        outcome: {
+          next: "s09",
+          delta: { wit: 1, hearts: 2, wrath: -1 },
+          flags: ["identityCovenant", "eidotheaTrust", "greyCouncil"],
+          effects: [{ type: "item", itemId: "tideShell", amount: -1 }],
+          result: "潮貝碎成細鹽，所有人學會在看見陌生臉時先喊出口令、再伸出手。伊多忒亞第一次不必證明自己值得被信任，因為全船已學會如何共同承擔驗證。",
+        },
+      },
+      {
+        label: "保留潮貝，讓門忒斯主持每晚的公開身分議程",
+        detail: "留住穿越險海的工具，卻把慢而透明的辨認變成每一夜都要付出的時間。",
+        triggeredBy: "mentes",
+        outcome: {
+          next: "s09",
+          delta: { wit: 2, hearts: 1 },
+          flags: ["faceCouncil", "greyCouncil"],
+          result: "門忒斯每夜都先問最安靜的人今天是否仍覺得安全。潮貝留在貨艙，甲板則多了一段緩慢、常令人不耐煩、卻誰也不能跳過的說話時間。",
+        },
+      },
+      {
+        label: "允許門忒斯在暗處替你辨認每一張臉",
+        detail: "把真相交給神的眼睛，讓船員繼續猜測誰正在觀察自己。",
+        triggeredBy: "mentes",
+        outcome: {
+          next: "s09",
+          delta: { wit: 1, hearts: -2, wrath: 1 },
+          flags: ["secretFaceLedger"],
+          effects: [
+            {
+              type: "casualties",
+              count: 1,
+              candidates: MORTAL_CREW_IDS,
+              causeId: "shapeshifterPanic",
+            },
+          ],
+          result: "灰眼在桅影裡替你點頭，卻沒有向任何人解釋。第一個被誤認成變形者的人驚慌翻過船舷；你得到一份祕密名冊，失去一個再也無法替自己作證的名字。",
+        },
+      },
+    ],
+  },
   s07: {
     art: {
       file: "islands.png",
@@ -1948,6 +2029,89 @@ const SCENES: Record<string, Scene> = {
           ],
           result: "黑暗裡有人高喊咒語，甲板立刻推擠。一名水手墜海，瑟西甚至還沒拿起魔杖。",
         },
+      },
+    ],
+  },
+  op04: {
+    art: {
+      file: "giant-hunger.png",
+      caption: "火種在鐵鍋下閃動，女巫與獨眼巨人各守一端；貨艙裡的最後軍糧比咒語更先決定誰能安心入睡。",
+      sigil: "灶約",
+      focal: "48% 35%",
+    },
+    index: 11,
+    chapter: "多人岔歌｜火與飢餓",
+    location: "冥海航圖旁的夜灶",
+    title: "誰能替飢餓立下規矩",
+    triggeredBy: "circe",
+    body: (state) => [
+      state.flags.circeWitnesses
+        ? "兩把開艙鑰匙還掛在主桅下。瑟西把它們放到鍋邊，說若連她施咒都必須有人見證，巨人的飢餓也不該只由巨人自己決定。"
+        : "瑟西在所有人看得見的地方支起鐵鍋。她不願再把力量藏進隔艙，卻也知道火不能替任何人免除選擇。",
+      "波呂斐摩斯聞著貨艙裡的鹽肉，承認自己害怕飢餓時會重新看不見人的名字。你必須決定：燒掉哪一件珍貴的東西，或讓誰承擔今晚的風險。",
+    ],
+    choices: [
+      {
+        label: "交出特洛伊火種，讓瑟西與巨人共同守夜灶",
+        detail: "燒掉一件戰利品與一份軍糧，換一條能讓力量先服侍全船的規則。",
+        tag: "貨艙取捨",
+        triggeredBy: "circe",
+        requires: (state) =>
+          hasItem(state, "trojanEmber") && (state.cargo.rations ?? 0) >= 1,
+        requirement: "需要特洛伊火種與 1 份最後軍糧",
+        outcome: {
+          next: "s11",
+          delta: { hearts: 2, wrath: -1 },
+          flags: ["giantHearth", "giantGuard", "circeGiantPact"],
+          effects: [
+            { type: "item", itemId: "trojanEmber", amount: -1 },
+            { type: "item", itemId: "rations", amount: -1 },
+          ],
+          result: "特洛伊火種終於不再照亮攻城器，而是煮開一鍋所有人都能看見的鹽湯。波呂斐摩斯先把碗遞給最怕他的人，承諾每次守夜都先替全船擋風。",
+        },
+      },
+      {
+        label: "把冥海航圖抄成公開禁食規約，讓火吞掉原圖",
+        detail: "犧牲通往賽蓮的航圖，換取一條由兩名水手見證的飢餓邊界。",
+        tag: "貨艙取捨",
+        triggeredBy: "circe",
+        requires: (state) => hasItem(state, "underworldChart"),
+        requirement: "需要冥海航圖",
+        outcome: {
+          next: "s11",
+          delta: { wit: 1, hearts: 1 },
+          flags: ["giantHearth", "giantBound", "circeGiantPact"],
+          effects: [{ type: "item", itemId: "underworldChart", amount: -1 }],
+          result: "瑟西把航圖的灰線抄成禁食規約，原圖在火裡捲曲。波呂斐摩斯以手掌按下自己的名字：取食前必須先由兩名水手叫出被照看的人的名字。",
+        },
+      },
+      {
+        label: "只分一份軍糧，要求巨人自己證明能克制",
+        detail: "保留火種與航圖，讓最稀薄的配給成為他是否真能同行的考驗。",
+        triggeredBy: "polyphemus",
+        outcome: (state) =>
+          (state.cargo.rations ?? 0) >= 1
+            ? {
+                next: "s11",
+                delta: { wit: 1, hearts: -1 },
+                flags: ["giantSharedRation"],
+                effects: [{ type: "item", itemId: "rations", amount: -1 }],
+                result: "巨人把一份乾糧分成比掌心還小的塊。沒有人死去，但每個人都看見：若明天再沒有食物，今晚的克制不會自動成為誓言。",
+              }
+            : {
+                next: "s11",
+                delta: { hearts: -2, wrath: 1 },
+                flags: ["giantUnfed"],
+                effects: [
+                  {
+                    type: "casualties",
+                    count: 1,
+                    candidates: MORTAL_CREW_IDS,
+                    causeId: "giantHunger",
+                  },
+                ],
+                result: "空鍋在夜裡發出聲音。波呂斐摩斯直到天亮都沒有說話，點名時卻少了一個人；沒有人能再假裝這只是他的私人飢餓。",
+              },
       },
     ],
   },
@@ -2284,6 +2448,25 @@ const SCENES: Record<string, Scene> = {
           result: "潮貝的低鳴突然停止。你就在那一瞬轉舵，從海怪的視線與漩渦的吐息間滑過。",
         },
       },
+      {
+        label: "點燃灰燼火塘，讓巨人守禁令、瑟西分配餘糧",
+        detail: "兌現早先寫下的飢餓規約；不碰太陽神的牛，也不把任何人留給夜裡。",
+        tag: "船員能力",
+        triggeredBy: "polyphemus",
+        visible: (state) =>
+          hasCrew(state, "polyphemus") &&
+          hasCrew(state, "circe") &&
+          Boolean(state.flags.giantHearth),
+        requires: (state) => (state.cargo.rations ?? 0) >= 1,
+        requirement: "需要 1 份軍糧",
+        outcome: {
+          next: "s14",
+          delta: { hearts: 2, wrath: -1 },
+          flags: ["giantHearthKept"],
+          effects: [{ type: "item", itemId: "rations", amount: -1 }],
+          result: "灰燼火塘重新亮起。波呂斐摩斯守在牛群與船員之間，瑟西把最後軍糧熬成鹽湯。暴雨仍未停，你們得在太陽神之島撐到天亮。",
+        },
+      },
     ],
   },
   s14: {
@@ -2297,14 +2480,23 @@ const SCENES: Record<string, Scene> = {
     chapter: "第十四歌｜禁令",
     location: "太陽神之島",
     title: "金角牛群",
-    body: [
-      "暴雨困住船隊，糧食發霉。金角牛群在草地上安靜吃草，像從未聽過死者的警告。",
-      "飢餓不是怪物。它不咆哮，只一天比一天更有道理。",
-    ],
+    body: (state) =>
+      state.flags.giantHearthKept
+        ? [
+            state.flags.giantBound
+              ? "冥海航圖的灰字被釘在火塘旁。波呂斐摩斯站在牛群與船員之間，瑟西則把每一口鹽湯都當著眾人的面分出去。"
+              : "特洛伊火種仍亮在雨幕裡。波呂斐摩斯站在牛群與船員之間，瑟西則把每一口鹽湯都當著眾人的面分出去。",
+            "飢餓沒有消失，但它第一次被寫進規約、被輪值守夜的人共同看見，而不再被交給一個人的本能。",
+          ]
+        : [
+            "暴雨困住船隊，糧食發霉。金角牛群在草地上安靜吃草，像從未聽過死者的警告。",
+            "飢餓不是怪物。它不咆哮，只一天比一天更有道理。",
+          ],
     choices: [
       {
         label: "執行禁令，平分最後口糧",
         detail: "讓每個人一起挨餓，也一起負責。",
+        visible: (state) => !state.flags.giantHearthKept,
         outcome: (state) =>
           state.stats.hearts >= 6
             ? {
@@ -2327,6 +2519,7 @@ const SCENES: Record<string, Scene> = {
       {
         label: "默許船員宰殺一頭牛",
         detail: "先讓活人活過今晚，明天再付神的帳。",
+        visible: (state) => !state.flags.giantHearthKept,
         outcome: {
           next: "s15",
           delta: { hearts: 1, wrath: 3 },
@@ -2337,6 +2530,7 @@ const SCENES: Record<string, Scene> = {
       {
         label: "拆帆收雨，在潮池困魚",
         detail: "不碰神的牛，向風暴討一頓飯。",
+        visible: (state) => !state.flags.giantHearthKept,
         requires: (state) => state.stats.wit >= 7,
         requirement: "需要智謀 7",
         outcome: {
@@ -2345,6 +2539,21 @@ const SCENES: Record<string, Scene> = {
           flags: ["fleetHome"],
           effects: [{ type: "item", itemId: "goldenNet", amount: 1 }],
           result: "帆布接住淡水，退潮留下銀魚。你用耐心從神話裡找到一條人的路。",
+        },
+      },
+      {
+        label: "守住灰燼火塘，讓巨人守禁令、瑟西分配餘糧",
+        detail: "兌現兩人共同寫下的規約：牛群留在草地，所有名字留在點名簿。",
+        tag: "船員能力",
+        triggeredBy: "circe",
+        visible: (state) =>
+          Boolean(state.flags.giantHearthKept) &&
+          hasCrew(state, "polyphemus") &&
+          hasCrew(state, "circe"),
+        outcome: {
+          next: "s17",
+          flags: ["fleetHome", "giantHearthSurvived"],
+          result: "天亮時，金角牛仍在草地上，所有名字也都還在點名簿上。波呂斐摩斯先收起守夜的石棍，瑟西把空鍋掛回主桅：這一夜沒有誰被留給飢餓。",
         },
       },
     ],
@@ -3668,19 +3877,19 @@ const SCENES: Record<string, Scene> = {
     title: "三枚不肯落下的石子",
     body: [
       "卡珊德拉把紅線纏上航圖，門忒斯則取出三枚刻著眼、心與浪的青銅石。預言能看見代價，智慧卻必須把代價交給所有人閱讀。",
-      "若兩人的方法被校準在同一只盤上，往後每個選項都會顯示三值的直接增減；但被看見的數字，仍不會揭露人物真正的反應。",
+      "若兩人的方法被校準在同一只盤上，往後每次下令後，三值的直接變化都會在同一幕揭露；但被看見的數字，仍不會揭露人物真正的反應。",
     ],
     choices: [
       {
         label: "讓先見與灰眼共同校準三衡盤",
-        detail: "把數值變化公開給全船，仍保留命運沒有寫出的部分。",
+        detail: "讓每次命令後的數值變化公開給全船，仍保留命運沒有寫出的部分。",
         tag: "稀有神物",
         outcome: {
           next: "s16",
           delta: { wit: 1, hearts: 1 },
-          flags: ["moiraDialAttuned", "openConsequences"],
+          flags: ["moiraDialAttuned"],
           effects: [{ type: "item", itemId: "moiraDial", amount: 1 }],
-          result: "三枚石子終於同時落下。此後每道命令旁都會浮出智、心、怒的增減，卻沒有人誤以為數字就是全部的真相。",
+          result: "三枚石子終於同時落下。此後每道命令結束後，智、心、怒的變化都會立刻公開，卻沒有人誤以為數字就是全部的真相。",
         },
       },
       {
@@ -4339,6 +4548,34 @@ const STORY_DETOURS: readonly StoryDetour[] = [
     when: (state) => hasCrew(state, "circe") && hasCrew(state, "ligeia"),
   },
   {
+    from: "ci03",
+    to: "s11",
+    event: "op04",
+    when: (state) =>
+      hasCrew(state, "circe") &&
+      hasCrew(state, "polyphemus") &&
+      !state.flags.circeGiantPact &&
+      !state.flags.giantSharedRation &&
+      !state.flags.giantUnfed,
+  },
+  {
+    from: "ci05",
+    to: "s09",
+    event: "op05",
+    when: (state) =>
+      hasCrew(state, "eidothea") &&
+      hasCrew(state, "mentes") &&
+      !state.flags.identityCovenant &&
+      !state.flags.faceCouncil &&
+      !state.flags.secretFaceLedger,
+  },
+  {
+    from: "op05",
+    to: "s09",
+    event: "op02",
+    when: (state) => hasCrew(state, "cassandra") && hasCrew(state, "eidothea"),
+  },
+  {
     from: "ci05",
     to: "s09",
     event: "op02",
@@ -4814,8 +5051,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [hydrated, setHydrated] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [compactLayout, setCompactLayout] = useState(false);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const manifestTriggerRef = useRef<HTMLButtonElement>(null);
+  const manifestCloseRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
@@ -4867,13 +5107,36 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   }, [hydrated, state]);
 
   useEffect(() => {
-    if (state.started) headingRef.current?.focus();
+    if (state.started) headingRef.current?.focus({ preventScroll: true });
   }, [
     state.pendingConsequence,
     state.pendingRecruitment,
     state.sceneId,
     state.started,
   ]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 720px)");
+    const syncCompactLayout = () => {
+      setCompactLayout(query.matches);
+      if (!query.matches) setManifestOpen(false);
+    };
+    syncCompactLayout();
+    query.addEventListener("change", syncCompactLayout);
+    return () => query.removeEventListener("change", syncCompactLayout);
+  }, []);
+
+  useEffect(() => {
+    if (!compactLayout || !manifestOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setManifestOpen(false);
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.requestAnimationFrame(() => manifestCloseRef.current?.focus({ preventScroll: true }));
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [compactLayout, manifestOpen]);
 
   const scene = SCENES[state.sceneId];
   const body =
@@ -4903,17 +5166,22 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   );
   const cargoSlots = occupiedCargoSlots(state);
-  const endingId = scene.ending ? state.sceneId : null;
-  const epilogueEndingId =
-    endingId && ["e1", "e2", "e3", "e4", "e5"].includes(endingId)
-      ? (endingId as EndingId)
-      : null;
-  const survivorEpilogues = epilogueEndingId
-    ? buildSurvivorEpilogues(state, epilogueEndingId)
+  const fleetOperations = buildFleetOperationalReport(state);
+  const operationalRisks = fleetOperations.risks;
+  const bondCount = fleetOperations.relationships.filter(
+    (relationship) => relationship.tone === "bond",
+  ).length;
+  const tensionCount = fleetOperations.relationships.filter(
+    (relationship) => relationship.tone === "tension",
+  ).length;
+  const endingId = scene.ending ? (state.sceneId as EndingId) : null;
+  const survivorEpilogues = endingId
+    ? buildSurvivorEpilogues(state, endingId)
     : [];
-  const romanceEpilogues = epilogueEndingId
-    ? buildRomanceEpilogues(state, epilogueEndingId)
+  const romanceEpilogues = endingId
+    ? buildRomanceEpilogues(state, endingId)
     : [];
+  const voyageChronicle = endingId ? buildVoyageChronicle(state) : null;
   const activeTriggerId =
     state.pendingConsequence?.triggeredBy ??
     state.pendingRecruitment?.crewId ??
@@ -4942,6 +5210,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setManifestOpen(false);
     setSelectedDismissals([]);
     setState(createInitialState());
+  }
+
+  function requestRestartVoyage() {
+    if (!window.confirm("要放棄目前航程並重新啟航嗎？現有選擇、船員與航海紀錄會被清除。")) {
+      return;
+    }
+    restartVoyage();
+  }
+
+  function toggleManifest() {
+    if (manifestOpen) {
+      setManifestOpen(false);
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+      return;
+    }
+    setManifestOpen(true);
+  }
+
+  function closeManifest() {
+    setManifestOpen(false);
+    if (compactLayout) {
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+    }
   }
 
   function choose(choice: StandardChoice) {
@@ -5021,29 +5312,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const rootStyle = {
     "--progress": progress + "%",
   } as CSSProperties;
-  const revealsStatDeltas = hasItem(state, "moiraDial");
-
-  function renderChoiceDelta(choice: StandardChoice) {
-    if (!revealsStatDeltas) return null;
-    const delta = resolveOutcome(choice, state).delta ?? {};
-    const entries = (Object.keys(STAT_META) as StatKey[])
-      .map((stat) => ({ stat, amount: delta[stat] ?? 0 }))
-      .filter(({ amount }) => amount !== 0);
-    return (
-      <span className="choice-delta-preview" aria-label="三衡盤預示的直接數值變化">
-        <em>三衡盤</em>
-        {entries.length === 0 ? (
-          <i data-direction="flat">三值不變</i>
-        ) : (
-          entries.map(({ stat, amount }) => (
-            <i data-direction={amount > 0 ? "up" : "down"} key={stat}>
-              {STAT_META[stat].short}{amount > 0 ? "+" : ""}{amount}
-            </i>
-          ))
-        )}
-      </span>
-    );
-  }
 
   return (
     <main className="odyssey" style={rootStyle}>
@@ -5095,12 +5363,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           </footer>
         </section>
       ) : (
-        <section className="voyage" aria-label="奧德賽互動冒險">
+        <section className="voyage" id="voyage-top" aria-label="奧德賽互動冒險">
           <header className="voyage__header">
-            <button className="wordmark wordmark--button" type="button" onClick={restartVoyage}>
+            <a className="wordmark" href="#voyage-top" aria-label="回到航程頂端">
               <span className="wordmark__mark">O</span>
               <span>Odysseus</span>
-            </button>
+            </a>
             <div className="voyage__chapter">
               <span>{scene.chapter}</span>
               <span className="voyage__progress" aria-label={"航程進度 " + progress + "%"}>
@@ -5114,20 +5382,24 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 type="button"
                 aria-controls="ship-manifest"
                 aria-expanded={manifestOpen}
-                onClick={() => setManifestOpen((open) => !open)}
+                onClick={toggleManifest}
+                ref={manifestTriggerRef}
               >
                 船位 {crewBerths}/{CREW_CAPACITY} · 貨艙 {cargoSlots}/{CARGO_CAPACITY}
               </button>
-              <button className="text-button" type="button" onClick={restartVoyage}>
+              <button className="text-button" type="button" onClick={requestRestartVoyage}>
                 重新啟航
               </button>
             </div>
           </header>
+          <StatHud />
 
           <aside
             className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
             id="ship-manifest"
             aria-label="黑帆號船舶介面"
+            aria-hidden={compactLayout && !manifestOpen ? true : undefined}
+            inert={compactLayout && !manifestOpen ? true : undefined}
           >
             <header className="manifest__header">
               <div>
@@ -5138,7 +5410,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 className="manifest-close"
                 type="button"
                 aria-label="關閉船況"
-                onClick={() => setManifestOpen(false)}
+                onClick={closeManifest}
+                ref={manifestCloseRef}
               >
                 ×
               </button>
@@ -5283,6 +5556,108 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </div>
             </section>
 
+            <section className="manifest-section fleet-watch" aria-labelledby="fleet-watch-title">
+              <div className="manifest-section__title">
+                <div>
+                  <span>WATCH &amp; WARD</span>
+                  <h3 id="fleet-watch-title">航行警示</h3>
+                </div>
+                <strong>{operationalRisks.length > 0 ? operationalRisks.length + " 項" : "安穩"}</strong>
+              </div>
+              <div className="fleet-watch__meters" aria-label="負載與備糧狀態">
+                <article
+                  data-severity={fleetOperations.cargo.overload > 0 ? "critical" : "steady"}
+                >
+                  <div>
+                    <span>貨艙負載</span>
+                    <strong>{fleetOperations.cargo.totalLoad} / {fleetOperations.cargo.capacity}</strong>
+                  </div>
+                  <i aria-hidden="true">
+                    <b
+                      style={{
+                        width:
+                          Math.min(
+                            100,
+                            (fleetOperations.cargo.totalLoad / fleetOperations.cargo.capacity) * 100,
+                          ) + "%",
+                      }}
+                    />
+                  </i>
+                  <small>
+                    {fleetOperations.cargo.overload > 0
+                      ? "超載 " + fleetOperations.cargo.overload + " 單位"
+                      : "尚可承載 " + fleetOperations.cargo.remainingLoad + " 單位"}
+                  </small>
+                </article>
+                <article
+                  data-severity={fleetOperations.provisions.shortfall > 0 ? "critical" : "steady"}
+                >
+                  <div>
+                    <span>最低備糧</span>
+                    <strong>{fleetOperations.provisions.rations} / {fleetOperations.provisions.requiredReserve}</strong>
+                  </div>
+                  <i aria-hidden="true">
+                    <b
+                      style={{
+                        width:
+                          Math.min(
+                            100,
+                            (fleetOperations.provisions.rations /
+                              Math.max(1, fleetOperations.provisions.requiredReserve)) *
+                              100,
+                          ) + "%",
+                      }}
+                    />
+                  </i>
+                  <small>
+                    {fleetOperations.provisions.shortfall > 0
+                      ? "短缺 " + fleetOperations.provisions.shortfall + " 箱"
+                      : fleetOperations.provisions.surplus > 0
+                        ? "多出 " + fleetOperations.provisions.surplus + " 箱"
+                        : "剛好足夠"}
+                  </small>
+                </article>
+              </div>
+              {(bondCount > 0 || tensionCount > 0) && (
+                <p className="fleet-watch__relationships">
+                  <span>甲板關係</span>
+                  {bondCount > 0 && <b>羈絆 {bondCount}</b>}
+                  {tensionCount > 0 && <b data-tone="tension">歧見 {tensionCount}</b>}
+                </p>
+              )}
+              {fleetOperations.supports.length > 0 && (
+                <div className="fleet-watch__supports" aria-label="貨艙可用協作">
+                  <span>可用協作</span>
+                  {fleetOperations.supports.map((support) => (
+                    <em key={support.id}>
+                      <i aria-hidden="true">{CREW_CATALOG[support.crewId].sigil}</i>
+                      {support.label}
+                    </em>
+                  ))}
+                </div>
+              )}
+              {operationalRisks.length > 0 ? (
+                <ul className="fleet-watch__risks">
+                  {operationalRisks.map((risk) => (
+                    <li data-severity={risk.severity} key={risk.id}>
+                      <span>{risk.severity === "critical" ? "危急" : "留意"}</span>
+                      <div>
+                        <strong>{risk.title}</strong>
+                        <small>{risk.description}</small>
+                      </div>
+                      {risk.crewIds.length > 0 && (
+                        <i aria-label={risk.crewIds.map((crewId) => CREW_CATALOG[crewId].name).join("、")}>
+                          {risk.crewIds.map((crewId) => CREW_CATALOG[crewId].sigil).join("·")}
+                        </i>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="fleet-watch__clear">目前沒有需要立刻處理的船務隱患。</p>
+              )}
+            </section>
+
             <div className="wake-log" aria-label="最近的選擇">
               <span>航跡</span>
               {state.history.length === 0 && <p>第一道槳痕尚未落下。</p>}
@@ -5294,12 +5669,14 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               ))}
             </div>
           </aside>
-          <button
-            className={"manifest-scrim" + (manifestOpen ? " is-open" : "")}
-            type="button"
-            aria-label="關閉船況"
-            onClick={() => setManifestOpen(false)}
-          />
+          {manifestOpen && (
+            <button
+              className="manifest-scrim is-open"
+              type="button"
+              aria-label="關閉船況"
+              onClick={closeManifest}
+            />
+          )}
 
           <article
             className={[
@@ -5654,6 +6031,82 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     </div>
                   </section>
                 )}
+                {voyageChronicle && (
+                  <section className="voyage-chronicle" aria-labelledby="chronicle-title">
+                    <header className="voyage-chronicle__header">
+                      <div>
+                        <p>THE SHIP&apos;S ACCOUNT</p>
+                        <h2 id="chronicle-title">航程總結</h2>
+                      </div>
+                      <strong>{voyageChronicle.choicesMade} 次抉擇</strong>
+                    </header>
+                    <div className="voyage-chronicle__ledger" aria-label="航程摘要">
+                      <span><b>{voyageChronicle.crewAboard}</b> 名同行者</span>
+                      <span><b>{voyageChronicle.fallenCrew}</b> 名未歸者</span>
+                      <span><b>{voyageChronicle.departedCrew}</b> 名離船者</span>
+                    </div>
+                    <div className="voyage-chronicle__stats" aria-label="終局數值">
+                      {voyageChronicle.stats.map((stat) => (
+                        <span data-stat={stat.key} key={stat.key}>
+                          <small>{stat.label}</small>
+                          <strong>{stat.value}<i>/10</i></strong>
+                        </span>
+                      ))}
+                    </div>
+                    {voyageChronicle.routes.length > 0 && (
+                      <div className="voyage-chronicle__section">
+                        <span>你走過的支線</span>
+                        <ul>
+                          {voyageChronicle.routes.map((route) => (
+                            <li key={route.title}>
+                              <strong>{route.title}</strong>
+                              <p>{route.text}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {voyageChronicle.milestones.length > 0 && (
+                      <div className="voyage-chronicle__section">
+                        <span>留在航海誌上的事</span>
+                        <ul>
+                          {voyageChronicle.milestones.map((milestone) => (
+                            <li key={milestone.title}>
+                              <strong>{milestone.title}</strong>
+                              <p>{milestone.text}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {voyageChronicle.specialCrew.length > 0 && (
+                      <p className="voyage-chronicle__crew">
+                        <span>本輪曾同行的特殊船員</span>
+                        {voyageChronicle.specialCrew.join("、")}
+                      </p>
+                    )}
+                    {voyageChronicle.relics.length > 0 && (
+                      <div className="voyage-chronicle__relics" aria-label="保存的遺物">
+                        {voyageChronicle.relics.map((relic) => (
+                          <span key={relic.name} title={relic.name}>
+                            <i aria-hidden="true">{relic.sigil}</i>
+                            {relic.name}{relic.amount > 1 ? ` ×${relic.amount}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {voyageChronicle.replayHint && (
+                      <aside className="voyage-chronicle__replay">
+                        <span>REPLAY COURSE</span>
+                        <strong>{voyageChronicle.replayHint.title}</strong>
+                        <p>{voyageChronicle.replayHint.text}</p>
+                        <button type="button" onClick={requestRestartVoyage}>
+                          依這條航線再啟航 <span aria-hidden="true">↻</span>
+                        </button>
+                      </aside>
+                    )}
+                  </section>
+                )}
                 <section className="survivor-epilogues" aria-labelledby="survivor-title">
                   <header>
                     <div>
@@ -5682,7 +6135,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   )}
                 </section>
                 <div className="ending-buttons">
-                  <button className="primary-cta primary-cta--small" type="button" onClick={restartVoyage}>
+                  <button className="primary-cta primary-cta--small" type="button" onClick={requestRestartVoyage}>
                     再走一次歸途 <span aria-hidden="true">↻</span>
                   </button>
                   <button className="secondary-cta" type="button" onClick={shareEnding}>
@@ -5732,7 +6185,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="conflict-choice__copy">
                                   <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
                                   <small>{locked ? side.requirement : side.detail}</small>
-                                  {!locked && renderChoiceDelta(side)}
                                 </span>
                                 <span className="conflict-choice__mark" aria-hidden="true">
                                   {(index + 1).toString().padStart(2, "0")}{sideIndex === 0 ? "L" : "R"}
@@ -5781,7 +6233,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="dispatch-choice__copy">
                                   <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
                                   <small>{locked ? option.requirement : option.detail}</small>
-                                  {!locked && renderChoiceDelta(option)}
                                 </span>
                                 <span className="dispatch-choice__mark" aria-hidden="true">
                                   {(optionIndex + 1).toString().padStart(2, "0")}
@@ -5819,7 +6270,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                         {choice.tag && <em className="choice__tag">{choice.tag}</em>}
                         <strong>{choice.label}</strong>
                         <small>{locked ? choice.requirement : choice.detail}</small>
-                        {!locked && renderChoiceDelta(choice)}
                       </span>
                       <span className="choice__arrow" aria-hidden="true">{locked ? "鎖" : "→"}</span>
                     </button>

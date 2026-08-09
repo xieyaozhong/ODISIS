@@ -1,5 +1,5 @@
 export type CrewStatus = "absent" | "aboard" | "departed" | "dead";
-export type EndingId = "e1" | "e2" | "e3" | "e4" | "e5";
+export type EndingId = "e1" | "e2" | "e3" | "e4" | "e5" | "e6" | "e7";
 export type HexColor = `#${string}`;
 
 export type CrewProfile = {
@@ -465,7 +465,7 @@ export const CARGO_CATALOG = {
   moiraDial: {
     name: "摩伊賴三衡盤",
     kind: "神諭儀",
-    description: "卡珊德拉的紅線穿過雅典娜刻下的三道刻度。持有時，選項會顯示智謀、人心與神怒的直接增減。",
+    description: "卡珊德拉的紅線穿過雅典娜刻下的三道刻度。持有時，選定後會立刻揭露智謀、人心與神怒的直接變化；仍被命運遮住的代價不會預告。",
     sigil: "衡",
   },
   winnowingOar: {
@@ -478,6 +478,31 @@ export const CARGO_CATALOG = {
 
 export type ItemId = keyof typeof CARGO_CATALOG;
 export type CargoHold = Partial<Record<ItemId, number>>;
+
+// The existing cargo capacity intentionally counts distinct item stacks.  Load
+// units add a second, physical constraint for future events without changing
+// the save format or the current item effect behaviour.
+export const CARGO_LOAD_UNITS = {
+  rations: 1,
+  trojanEmber: 1,
+  blackWine: 2,
+  lotusSalt: 1,
+  windBag: 2,
+  hermesCoin: 1,
+  molyRoot: 1,
+  underworldChart: 1,
+  sirenScore: 1,
+  goldenNet: 2,
+  namesMast: 3,
+  phaeacianSeal: 1,
+  oliveRing: 1,
+  atreusSeal: 1,
+  cassandraThread: 1,
+  sealSkin: 2,
+  tideShell: 1,
+  moiraDial: 2,
+  winnowingOar: 3,
+} as const satisfies Record<ItemId, number>;
 
 export type FleetState = {
   crew: CrewRoster;
@@ -513,6 +538,278 @@ export type FleetEffect =
   | { type: "clearCargo" };
 
 export const CARGO_CAPACITY = 8;
+
+/**
+ * Unlike cargo slots, load represents the real mass and awkward space used
+ * below deck.  It is deliberately checked through the report helpers below;
+ * old saves and ordinary item effects remain valid even when they exceed it.
+ */
+export const CARGO_LOAD_CAPACITY = 18;
+export const RATION_BERTH_DIVISOR = 3;
+
+export type CrewDispatchDomain =
+  | "force"
+  | "navigation"
+  | "remedy"
+  | "omens"
+  | "diplomacy"
+  | "command";
+
+export type CrewOperationalProfile = {
+  /** Permanent hold space occupied by this crew member's body, gear, or retinue. */
+  cargoBurden: number;
+  /** Extra ration crates that must be kept in reserve while this crew member is aboard. */
+  rationReserve: number;
+  /** Dispatch strengths are additive when a crew member is selected for a task. */
+  dispatch: Partial<Record<CrewDispatchDomain, number>>;
+};
+
+/**
+ * Data-only crew capabilities.  A scene can consume these values to present a
+ * dispatch choice without duplicating special-crew rules in the UI.
+ */
+export const CREW_OPERATIONAL_PROFILES = {
+  eurylocus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, force: 1 },
+  },
+  polites: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { diplomacy: 2, command: 1 },
+  },
+  perimedes: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 3, command: 1 },
+  },
+  elpenor: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 1, diplomacy: 1 },
+  },
+  eurybates: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, diplomacy: 1 },
+  },
+  antiphus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { force: 2, navigation: 1 },
+  },
+  ianthe: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { remedy: 3, diplomacy: 1 },
+  },
+  polyphemus: {
+    cargoBurden: 4,
+    rationReserve: 2,
+    dispatch: { force: 4 },
+  },
+  circe: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { remedy: 4, omens: 2 },
+  },
+  ligeia: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { navigation: 3, diplomacy: 2 },
+  },
+  nausithous: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 3, diplomacy: 2 },
+  },
+  cassandra: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { omens: 4, diplomacy: 1 },
+  },
+  eidothea: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { omens: 4, navigation: 2 },
+  },
+  mentes: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, diplomacy: 3 },
+  },
+  neoptolemus: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { force: 4, command: 1 },
+  },
+  nausicaa: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { diplomacy: 3, navigation: 1 },
+  },
+  telemachus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { force: 2, command: 2 },
+  },
+} as const satisfies Record<CrewId, CrewOperationalProfile>;
+
+export type CrewCargoSupport = {
+  id: string;
+  crewId: CrewId;
+  itemId: ItemId;
+  domain: CrewDispatchDomain;
+  bonus: number;
+  label: string;
+};
+
+/** Cargo that lets a special crew member use their talent more safely or fully. */
+export const CREW_CARGO_SUPPORTS = [
+  {
+    id: "giant-black-wine",
+    crewId: "polyphemus",
+    itemId: "blackWine",
+    domain: "diplomacy",
+    bonus: 1,
+    label: "黑酒安撫巨人的怒氣",
+  },
+  {
+    id: "circe-moly",
+    crewId: "circe",
+    itemId: "molyRoot",
+    domain: "remedy",
+    bonus: 1,
+    label: "茉莉根讓瑟西的藥術可控",
+  },
+  {
+    id: "ligeia-score",
+    crewId: "ligeia",
+    itemId: "sirenScore",
+    domain: "navigation",
+    bonus: 1,
+    label: "海妖樂譜校正歌聲的航向",
+  },
+  {
+    id: "eidothea-shell",
+    crewId: "eidothea",
+    itemId: "tideShell",
+    domain: "omens",
+    bonus: 1,
+    label: "潮汐螺殼放大伊多忒亞的預見",
+  },
+  {
+    id: "cassandra-thread",
+    crewId: "cassandra",
+    itemId: "cassandraThread",
+    domain: "omens",
+    bonus: 1,
+    label: "卡珊德拉的線索讓預言能被追溯",
+  },
+  {
+    id: "neoptolemus-ember",
+    crewId: "neoptolemus",
+    itemId: "trojanEmber",
+    domain: "force",
+    bonus: 1,
+    label: "特洛伊餘燼使尼俄普托勒摩斯收束戰意",
+  },
+  {
+    id: "mentes-chart",
+    crewId: "mentes",
+    itemId: "underworldChart",
+    domain: "command",
+    bonus: 1,
+    label: "冥界海圖替門忒斯補全指揮線",
+  },
+  {
+    id: "nausithous-seal",
+    crewId: "nausithous",
+    itemId: "phaeacianSeal",
+    domain: "diplomacy",
+    bonus: 1,
+    label: "費埃西亞印璽為瑙西托斯開啟港口",
+  },
+] as const satisfies readonly CrewCargoSupport[];
+
+export type SpecialCrewRiskCondition = "ration-shortfall" | "missing-item";
+
+export type SpecialCrewRiskRule = {
+  id: string;
+  crewIds: readonly CrewId[];
+  condition: SpecialCrewRiskCondition;
+  severity: "warning" | "critical";
+  itemId?: ItemId;
+  relationshipId?: string;
+  title: string;
+  description: string;
+};
+
+/**
+ * These risks are reported, never applied automatically.  Events can decide
+ * whether a warning costs a stat, blocks a route, or becomes a casualty.
+ */
+export const SPECIAL_CREW_RISK_RULES = [
+  {
+    id: "giant-hunger",
+    crewIds: ["polyphemus"],
+    condition: "ration-shortfall",
+    severity: "critical",
+    title: "巨人的飢餓",
+    description: "獨眼巨人的口糧高於普通船員；存糧不足時，他的保護會轉成威脅。",
+  },
+  {
+    id: "witch-dissent",
+    crewIds: ["circe", "eurylocus"],
+    condition: "missing-item",
+    itemId: "molyRoot",
+    relationshipId: "witch-and-dissent",
+    severity: "warning",
+    title: "女巫與副手的猜忌",
+    description: "沒有茉莉根作為約束，瑟西與歐律洛科斯的每次命令都可能分裂甲板。",
+  },
+  {
+    id: "siren-order",
+    crewIds: ["ligeia", "eurylocus"],
+    condition: "missing-item",
+    itemId: "sirenScore",
+    relationshipId: "song-and-order",
+    severity: "warning",
+    title: "歌聲越過船令",
+    description: "沒有樂譜校準，利吉亞的歌會與副手的船令彼此壓過對方。",
+  },
+  {
+    id: "omens-schism",
+    crewIds: ["eidothea", "cassandra"],
+    condition: "missing-item",
+    itemId: "tideShell",
+    relationshipId: "faces-and-omens",
+    severity: "warning",
+    title: "兩種預言",
+    description: "潮汐螺殼不在艙內時，伊多忒亞與卡珊德拉的預言難以相互驗證。",
+  },
+  {
+    id: "trojan-wound",
+    crewIds: ["neoptolemus", "cassandra"],
+    condition: "missing-item",
+    itemId: "cassandraThread",
+    relationshipId: "trojan-wound",
+    severity: "warning",
+    title: "特洛伊舊傷",
+    description: "卡珊德拉的線索若不在場，尼俄普托勒摩斯與她會把舊戰的責任帶回船上。",
+  },
+  {
+    id: "spear-and-boulder",
+    crewIds: ["neoptolemus", "polyphemus"],
+    condition: "missing-item",
+    itemId: "trojanEmber",
+    relationshipId: "spear-and-boulder",
+    severity: "warning",
+    title: "長矛與巨石",
+    description: "沒有特洛伊餘燼提醒戰爭代價，戰士與巨人會爭奪誰有資格保護這艘船。",
+  },
+] as const satisfies readonly SpecialCrewRiskRule[];
 
 const CASUALTY_ORDER: CrewId[] = [
   "antiphus",
@@ -639,6 +936,29 @@ export function activeRelationshipsForCrew(
       (relationship.crew as readonly CrewId[]).includes(crewId) &&
       relationship.crew.every((memberId) => state.crew[memberId] === "aboard"),
   );
+}
+
+export type ActiveCrewRelationshipEffect = {
+  relationshipId: string;
+  crew: readonly [CrewId, CrewId];
+  label: string;
+  tone: CrewRelationship["tone"];
+  /** Bonds cooperate when sent together; tensions interfere with one another. */
+  dispatchModifier: 1 | -1;
+};
+
+export function activeCrewRelationshipEffects(
+  state: Pick<FleetState, "crew">,
+): ActiveCrewRelationshipEffect[] {
+  return CREW_RELATIONSHIPS.filter((relationship) =>
+    relationship.crew.every((crewId) => state.crew[crewId] === "aboard"),
+  ).map((relationship) => ({
+    relationshipId: relationship.id,
+    crew: relationship.crew,
+    label: relationship.label,
+    tone: relationship.tone,
+    dispatchModifier: relationship.tone === "bond" ? 1 : -1,
+  }));
 }
 
 export type CrewDismissalFollower = {
@@ -798,6 +1118,309 @@ export function occupiedCargoSlots(state: Pick<FleetState, "cargo">) {
   ).length;
 }
 
+function normalizedCargoAmount(amount: number) {
+  if (!Number.isFinite(amount)) return 0;
+  return Math.max(0, Math.floor(amount));
+}
+
+/** Returns the physical hold load for a given stack, not its number of slots. */
+export function cargoLoadForItem(itemId: ItemId, amount = 1) {
+  return CARGO_LOAD_UNITS[itemId] * normalizedCargoAmount(amount);
+}
+
+export function occupiedCargoLoad(state: Pick<FleetState, "cargo">) {
+  return (Object.keys(CARGO_CATALOG) as ItemId[]).reduce(
+    (total, itemId) => total + cargoLoadForItem(itemId, state.cargo[itemId] ?? 0),
+    0,
+  );
+}
+
+/** Special passengers can consume hold volume beyond their berth cost. */
+export function occupiedCrewCargoBurden(state: Pick<FleetState, "crew">) {
+  return aboardCrew(state).reduce(
+    (total, crewId) => total + CREW_OPERATIONAL_PROFILES[crewId].cargoBurden,
+    0,
+  );
+}
+
+export type CargoLoadReport = {
+  cargoLoad: number;
+  crewBurden: number;
+  totalLoad: number;
+  capacity: number;
+  remainingLoad: number;
+  overload: number;
+  cargoSlots: number;
+  remainingSlots: number;
+};
+
+export function cargoLoadReport(
+  state: Pick<FleetState, "crew" | "cargo">,
+): CargoLoadReport {
+  const cargoLoad = occupiedCargoLoad(state);
+  const crewBurden = occupiedCrewCargoBurden(state);
+  const totalLoad = cargoLoad + crewBurden;
+  const cargoSlots = occupiedCargoSlots(state);
+  return {
+    cargoLoad,
+    crewBurden,
+    totalLoad,
+    capacity: CARGO_LOAD_CAPACITY,
+    remainingLoad: Math.max(0, CARGO_LOAD_CAPACITY - totalLoad),
+    overload: Math.max(0, totalLoad - CARGO_LOAD_CAPACITY),
+    cargoSlots,
+    remainingSlots: Math.max(0, CARGO_CAPACITY - cargoSlots),
+  };
+}
+
+/**
+ * A non-mutating stowage check.  It enforces both distinct-stack capacity and
+ * physical load capacity, while applyFleetEffects keeps its legacy semantics.
+ */
+export function canStowCargo(
+  state: Pick<FleetState, "crew" | "cargo">,
+  itemId: ItemId,
+  amount = 1,
+) {
+  const addedLoad = cargoLoadForItem(itemId, amount);
+  if (addedLoad <= 0) return false;
+
+  const report = cargoLoadReport(state);
+  const addsNewSlot = !hasItem(state, itemId);
+  return (
+    report.overload === 0 &&
+    report.remainingLoad >= addedLoad &&
+    (!addsNewSlot || report.remainingSlots > 0)
+  );
+}
+
+export type ProvisionReport = {
+  rations: number;
+  requiredReserve: number;
+  surplus: number;
+  shortfall: number;
+};
+
+/**
+ * Rations represent voyage crates rather than individual meals.  Three berth
+ * units need one reserve crate; special passengers may demand additional crates.
+ */
+export function requiredRationReserve(state: Pick<FleetState, "crew">) {
+  const baseReserve = Math.ceil(
+    occupiedCrewBerths(state) / RATION_BERTH_DIVISOR,
+  );
+  const specialReserve = aboardCrew(state).reduce(
+    (total, crewId) =>
+      total + CREW_OPERATIONAL_PROFILES[crewId].rationReserve,
+    0,
+  );
+  return baseReserve + specialReserve;
+}
+
+export function provisionReport(
+  state: Pick<FleetState, "crew" | "cargo">,
+): ProvisionReport {
+  const rations = normalizedCargoAmount(state.cargo.rations ?? 0);
+  const requiredReserve = requiredRationReserve(state);
+  return {
+    rations,
+    requiredReserve,
+    surplus: Math.max(0, rations - requiredReserve),
+    shortfall: Math.max(0, requiredReserve - rations),
+  };
+}
+
+export function activeCrewCargoSupports(
+  state: Pick<FleetState, "crew" | "cargo">,
+  crewIds: readonly CrewId[] = aboardCrew(state),
+): CrewCargoSupport[] {
+  const selected = new Set(crewIds);
+  return CREW_CARGO_SUPPORTS.filter(
+    (support) =>
+      selected.has(support.crewId) &&
+      state.crew[support.crewId] === "aboard" &&
+      hasItem(state, support.itemId),
+  ).map((support) => ({ ...support }));
+}
+
+export type FleetOperationalRisk = {
+  id: string;
+  source: "cargo" | "provisions" | "special-crew";
+  severity: "warning" | "critical";
+  crewIds: CrewId[];
+  relationshipId?: string;
+  mitigationItemId?: ItemId;
+  title: string;
+  description: string;
+};
+
+/** Story flags may resolve a practical risk without changing the cargo itself. */
+export type OperationalFleetState = Pick<FleetState, "crew" | "cargo"> & {
+  flags?: Readonly<Record<string, boolean>>;
+};
+
+/**
+ * Reveals current shipboard dangers without forcing an outcome.  The caller
+ * can turn a risk into narrative, a dispatch penalty, or a casualty as needed.
+ */
+export function assessFleetOperationalRisks(
+  state: OperationalFleetState,
+): FleetOperationalRisk[] {
+  const risks: FleetOperationalRisk[] = [];
+  const cargo = cargoLoadReport(state);
+  const provisions = provisionReport(state);
+  const livingCrew = aboardCrew(state);
+  const publicIdentityCovenant = Boolean(
+    state.flags?.identityCovenant || state.flags?.faceCouncil,
+  );
+
+  if (cargo.overload > 0) {
+    risks.push({
+      id: "cargo-overload",
+      source: "cargo",
+      severity: "critical",
+      crewIds: [],
+      title: "貨艙超載",
+      description: `貨艙超出 ${cargo.overload} 單位負載；在風浪或緊急轉舵時會拖慢全船。`,
+    });
+  }
+
+  if (provisions.shortfall > 0 && livingCrew.length > 0) {
+    risks.push({
+      id: "rations-shortfall",
+      source: "provisions",
+      severity: "critical",
+      crewIds: livingCrew,
+      title: "備糧不足",
+      description: `現有糧箱比最低備糧少 ${provisions.shortfall} 箱；長航或爭執都可能讓它立刻惡化。`,
+    });
+  }
+
+  (SPECIAL_CREW_RISK_RULES as readonly SpecialCrewRiskRule[]).forEach((rule) => {
+    if (!rule.crewIds.every((crewId) => state.crew[crewId] === "aboard")) {
+      return;
+    }
+    const triggered =
+      rule.condition === "ration-shortfall"
+        ? provisions.shortfall > 0
+        : !rule.itemId ||
+          (!hasItem(state, rule.itemId) &&
+            !(rule.id === "omens-schism" && publicIdentityCovenant));
+    if (!triggered) return;
+
+    risks.push({
+      id: rule.id,
+      source: "special-crew",
+      severity: rule.severity,
+      crewIds: [...rule.crewIds],
+      ...(rule.relationshipId
+        ? { relationshipId: rule.relationshipId }
+        : {}),
+      ...(rule.itemId ? { mitigationItemId: rule.itemId } : {}),
+      title: rule.title,
+      description: rule.description,
+    });
+  });
+
+  return risks;
+}
+
+export type CrewDispatchPreview = {
+  requestedCrewIds: CrewId[];
+  assignedCrewIds: CrewId[];
+  unavailableCrewIds: CrewId[];
+  domain: CrewDispatchDomain;
+  available: boolean;
+  baseScore: number;
+  relationshipModifier: number;
+  cargoModifier: number;
+  totalScore: number;
+  relationships: ActiveCrewRelationshipEffect[];
+  cargoSupports: CrewCargoSupport[];
+  risks: FleetOperationalRisk[];
+};
+
+/**
+ * Scores a selected crew team for a route, rescue, or confrontation.  Active
+ * bonds help only when both people are sent; active tensions impose friction.
+ */
+export function previewCrewDispatch(
+  state: OperationalFleetState,
+  crewIds: readonly CrewId[],
+  domain: CrewDispatchDomain,
+): CrewDispatchPreview {
+  const requestedCrewIds = [...new Set(crewIds)];
+  const unavailableCrewIds = requestedCrewIds.filter(
+    (crewId) => state.crew[crewId] !== "aboard",
+  );
+  const assignedCrewIds = requestedCrewIds.filter(
+    (crewId) => state.crew[crewId] === "aboard",
+  );
+  const selected = new Set(assignedCrewIds);
+  const available = requestedCrewIds.length > 0 && unavailableCrewIds.length === 0;
+  const relationships = activeCrewRelationshipEffects(state).filter((effect) =>
+    effect.crew.every((crewId) => selected.has(crewId)),
+  );
+  const cargoSupports = activeCrewCargoSupports(state, assignedCrewIds).filter(
+    (support) => support.domain === domain,
+  );
+  const baseScore = assignedCrewIds.reduce(
+    (total, crewId) =>
+      total + (CREW_OPERATIONAL_PROFILES[crewId].dispatch[domain] ?? 0),
+    0,
+  );
+  const relationshipModifier = relationships.reduce(
+    (total, effect) => total + effect.dispatchModifier,
+    0,
+  );
+  const cargoModifier = cargoSupports.reduce(
+    (total, support) => total + support.bonus,
+    0,
+  );
+  const risks = assessFleetOperationalRisks(state).filter(
+    (risk) =>
+      risk.crewIds.length === 0 ||
+      risk.crewIds.some((crewId) => selected.has(crewId)),
+  );
+
+  return {
+    requestedCrewIds,
+    assignedCrewIds,
+    unavailableCrewIds,
+    domain,
+    available,
+    baseScore: available ? baseScore : 0,
+    relationshipModifier: available ? relationshipModifier : 0,
+    cargoModifier: available ? cargoModifier : 0,
+    totalScore: available
+      ? Math.max(0, baseScore + relationshipModifier + cargoModifier)
+      : 0,
+    relationships,
+    cargoSupports,
+    risks,
+  };
+}
+
+export type FleetOperationalReport = {
+  cargo: CargoLoadReport;
+  provisions: ProvisionReport;
+  relationships: ActiveCrewRelationshipEffect[];
+  supports: CrewCargoSupport[];
+  risks: FleetOperationalRisk[];
+};
+
+export function buildFleetOperationalReport(
+  state: OperationalFleetState,
+): FleetOperationalReport {
+  return {
+    cargo: cargoLoadReport(state),
+    provisions: provisionReport(state),
+    relationships: activeCrewRelationshipEffects(state),
+    supports: activeCrewCargoSupports(state),
+    risks: assessFleetOperationalRisks(state),
+  };
+}
+
 export function applyFleetEffects(
   state: FleetState,
   effects: FleetEffect[] = [],
@@ -943,6 +1566,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "召集船員第一次在沒有船長時表決，接過臨時船長的位置，帶船向東。",
     e4: "抱住碎舵漂過三日，最後被商船救起；他餘生只說海沒有承認任何王。",
     e5: "成為歸航議會的反對席，任何戰爭都必須先由他讀出船員可能付出的代價。",
+    e6: "坐在沒有神席的公議桌前，專職追問每條漂亮法令由誰付出代價；反對終於不再只是船長的麻煩。",
+    e7: "登上第十三艘船，替每座新港保留拒絕開戰的表決；他說沒有王旗的航線才需要最誠實的異議。",
   },
   polites: {
     e1: "不再替國王尋找可掠奪的海岸，轉而帶領失蹤船隻的搜救隊。",
@@ -950,6 +1575,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "從卡呂普索島北岸找到一股向東的暖流，成為無王返航的第一名斥候。",
     e4: "抓住一塊刻有伊薩卡字樣的船板獲救，卻再也不替英雄探查陌生島嶼。",
     e5: "負責陌生海岸與救援航線，規定斥候永遠可以拒絕船長的第二次登岸命令。",
+    e6: "成為議會第一位海岸證人，要求每次遠航先列出能撤離的人；勇敢不再由最先上岸的人獨自證明。",
+    e7: "替第十三艘船探查沒有國王的港灣，總帶回兩份地圖：一份寫靠岸的方法，一份寫安全離開的方法。",
   },
   perimedes: {
     e1: "在港邊開設航海學堂，把暗流與回頭風教給從未上過戰場的孩子。",
@@ -957,6 +1584,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "依星位與浪重重畫歸途，多年後把一艘沒有國王的船帶回伊薩卡。",
     e4: "以斷槳撐過漩渦，獲救後將海神收債的精確潮時刻在港牆上。",
     e5: "建立由多名舵手共同校驗的航海學校，讓讀浪者的判斷可以推翻王的衝動。",
+    e6: "把潮汐、糧秣與船員意見畫成同一張公開圖表，讓每次出航都能被質疑、被修正，也被共同承擔。",
+    e7: "與願意學航海的每個人輪流掌舵；第十三艘船不再有唯一舵手，但所有人都學會看懂回頭風。",
   },
   elpenor: {
     e1: "活著走下桅杆後成為造船匠，所有新船都替最年輕的水手留下安全繩。",
@@ -964,6 +1593,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "用女神島上的杉木重造主桅，讓同伴有一艘能離開永生誘惑的船。",
     e4: "在雷光中抱緊斷桅奇蹟生還，從此每一根桅木都刻上失蹤者姓名。",
     e5: "主管船塢安全，禁止任何船長讓醉酒或疲憊的少年獨自值夜。",
+    e6: "負責替議會造一張能圍坐眾人的長桌；他把安全繩結刻在桌腳，提醒所有人制度也要先保護最年輕的人。",
+    e7: "成了第十三艘船的桅手與修船匠，每到一港就教少年打安全繩，然後讓他們自己選擇要不要登船。",
   },
   eurybates: {
     e1: "寫下沒有刪去失敗者的航海誌，並把副本放進港口公庫供所有人查閱。",
@@ -971,6 +1602,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "帶走完整航海誌返鄉，讓佩涅洛佩知道奧德修斯是自己選擇留下。",
     e4: "把航海誌封進油布浮箱；他獲救後，第一件事是補上沉船者的最後一頁。",
     e5: "成為歸航議會書記，每一項徵糧、出航與戰爭都必須留下船員署名。",
+    e6: "保管第一部公開航海簿，連神諭被否決的理由也逐字記下；伊薩卡第一次能查到權力曾如何改變主意。",
+    e7: "把第十三艘船的每一次表決抄成可帶走的卷軸，讓每座港都能知道：離開不是失蹤，而是被好好記錄的選擇。",
   },
   antiphus: {
     e1: "把戰弓改成港口救生索發射器，教年輕弓手先救落水者、再瞄準敵人。",
@@ -978,6 +1611,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "用僅剩的箭獵食養活造筏隊，直到所有人都能離開女神的海岸。",
     e4: "靠一支纏住漂木的箭索存活；返鄉後再也沒有把箭頭指向人。",
     e5: "負責海岸防衛，但任何放箭命令都必須由三名非軍人共同簽署。",
+    e6: "把王宮武器庫改成救援庫，弓弦與箭索只用來拉回落水者；他在公議桌旁守著不讓恐懼先拿到武器。",
+    e7: "把弓留在伊薩卡，帶著救生索登上第十三艘船；他說最遠的航線先要知道怎麼把人拉回甲板。",
   },
   ianthe: {
     e1: "在港口開設醫舍，用白蓮苦鹽治療失眠、戰傷與不願被遺忘的人。",
@@ -985,6 +1620,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "讓造筏隊熬過傷口與飢餓；她不保證船長回來，只保證活人能回去。",
     e4: "以蓮鹽維持清醒抓住浮木，被漁船救起後建立沉船者醫舍。",
     e5: "主持不問身分的港口醫舍，醫療不再依照王、奴隸或外鄉人的位置排序。",
+    e6: "主持沒有神授特權的醫療席，要求每個危險計畫先寫下傷者由誰照顧；她讓預防成為法律的一部分。",
+    e7: "在第十三艘船上開設小小醫艙，從不問誰屬於哪座島；她把願意回家與願意繼續走的人都照顧到靠岸。",
   },
   polyphemus: {
     e1: "住在伊薩卡北崖牧羊，以巨石築起防波堤，始終不踏進王宮。",
@@ -992,6 +1629,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "一肩推開困住木筏的礁石，把凡人送離女神島，自己沿海床步行遠去。",
     e4: "父親的浪把他送回礁島；他沒有再請求復仇，只替沉船者堆起石塚。",
     e5: "為港口築成巨石防波堤，並在議會保留一個從前被叫作怪物的席位。",
+    e6: "以巨石替公議廳築起沒有王座的圓牆，仍保留那個曾被稱為怪物的席位，讓每個被恐懼排除的人都能發言。",
+    e7: "替第十三艘船推開最危險的礁門，從不踏上指揮台；他的力量終於只替願意同行的人守住回頭路。",
   },
   circe: {
     e1: "治癒最後一批傷者後返回埃埃亞島，此後每年送來一箱沒有附帶咒語的藥草。",
@@ -999,6 +1638,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "解開卡呂普索籠罩海岸的迷霧，替船員指出一條不需要永生也能離開的路。",
     e4: "化作海鳥飛出浪牆，銜走一片銘名桅木，讓死者仍有東西抵達岸上。",
     e5: "替港口醫舍守住藥草與隔離線，並把變形術只用在阻止瘟疫蔓延。",
+    e6: "把魔法的代價寫進公開條文，任何法器都得由受影響的人同意；她第一次讓咒術接受凡人的質問。",
+    e7: "在新船的藥圃種下不會逼人變形的草，偶爾隨船航行，卻從不替任何人決定哪一座島才是家。",
   },
   ligeia: {
     e1: "住進潮汐塔，把死者姓名唱成入港歌；她的聲音第一次使人靠岸而非觸礁。",
@@ -1006,6 +1647,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "唱出只有舵手聽得見的回流，帶領無王之船穿過卡呂普索島外的霧。",
     e4: "回到海中，從此不唱誘惑，只在暴風夜逐一唱出沉船者的名字。",
     e5: "主持潮汐塔，將賽蓮歌譜變成所有漁民都能讀懂的公共海圖。",
+    e6: "在公議開始前唱出每條法令可能吞沒的名字；她的歌不再讓人服從，卻讓沉默的人終於被聽見。",
+    e7: "把潮歌教給每一座靠岸的港，讓第十三艘船不用王的通行令也能被辨認、被歡迎，或被坦然拒絕。",
   },
   nausithous: {
     e1: "完成最後一次護航後建立費埃克斯—伊薩卡航線，讓兩座港口每月互通消息。",
@@ -1013,6 +1656,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "接下船舵，依費埃克斯人的無星航法，把沒有國王的船送回伊薩卡。",
     e4: "乘船尾殘片穿過浪牆，獲救後封存那條航線，不再讓任何船追逐神怒。",
     e5: "把費埃克斯無星航法帶進公共航海學校，也成為伊薩卡第一位外鄉議員。",
+    e6: "負責把遠方港口的消息帶進公議廳，提醒伊薩卡的法律不能只替本島的人畫航線。",
+    e7: "在第十三艘船上教人用無星航法找方向；他從不替誰選港，只確保每個人都有能安全抵達的水道。",
   },
   cassandra: {
     e1: "在議事場得到公開席位；她的警告第一次被完整記錄，也第一次能改變決定。",
@@ -1020,6 +1665,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "沒有承諾奧德修斯會回來，只準確指出船員能回家的風，然後親自登船。",
     e4: "以紅線綁住漂木生還；那條線先於她漂上伊薩卡，成為第一則可信的噩耗。",
     e5: "取得『警告未被完整聽完前不得表決』的權利，成為歸航議會的先見席。",
+    e6: "預言終於有了可被追問的席位；她把每個最壞未來攤在桌上，卻讓眾人一起選擇要承擔、要改寫的那一條。",
+    e7: "把紅線綁在第十三艘船的空白航圖上；她預見岔路，卻永遠把筆交給真正要走那條路的人。",
   },
   eidothea: {
     e1: "在伊薩卡潮岸豎起法羅斯石標，替迷航者讀出海神也無法任意改寫的退潮時刻。",
@@ -1027,6 +1674,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "以潮貝喚出離島暗流，帶船員離開永生海岸；自己則留下確保最後一艘筏啟航。",
     e4: "化入父親普洛透斯變出的海霧而生還，此後每逢沉船便替死者指引回岸的潮線。",
     e5: "成為歸航議會的潮汐席，任何遠航都須先備妥返程糧秣與失事者的救援航線。",
+    e6: "在公議桌上放下一碗海水，要求所有遠航計畫先說清楚返程、糧秣與救援；海的真相不再只屬於神。",
+    e7: "為第十三艘船保存不寫在王室海圖上的潮路，讓任何想離開或回來的人都不必向神或國王乞求方向。",
   },
   mentes: {
     e1: "在慶典黎明卸下門忒斯的凡人面容，雅典娜只留下那枚梟羽，讓伊薩卡知道這次歸航也由凡人的選擇完成。",
@@ -1034,6 +1683,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "把最後一道離島計策寫在橄欖皮上交給船員，隨後化成海燕離去，讓沒有英雄的眾人親自選出船長。",
     e4: "以青銅盾替兩名水手擋住雷火後消失於浪牆；倖存者只撈到一根乾燥梟羽，證明神也曾替凡人付出代價。",
     e5: "不以女神身分占據議席，而讓門忒斯成為公開職稱：任何出航者都可擔任質疑權力、拆解神諭的灰眼謀士。",
+    e6: "卸下神意的最後一道面具，卻保留質疑權力的門忒斯職稱；她坐在眾人之外，確保沒有預言再被當成命令。",
+    e7: "把青銅眼留給第十三艘船的輪值謀士；她不再領航，只在所有人忘了彼此能拒絕時，提醒他們看向甲板。",
   },
   neoptolemus: {
     e1: "把父親的長槍熔成港門門閂，轉而訓練護航隊；他第一次因守住一條生命而非攻下一座城被人記住。",
@@ -1041,6 +1692,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "以長槍撐起造筏棚架，帶領年輕船員離開永生島；他不再自稱阿基里斯之子，只報上自己的名字。",
     e4: "抓住浪裡一根巨木衝出雷海，獲救後在槍柄刻滿沉船者姓名，從此每次拔槍前都先讀一遍。",
     e5: "擔任歸航議會的岸防官，但接受非軍人席否決任何復仇遠征；那柄最鋒利的槍終於學會停在命令之前。",
+    e6: "把阿基里斯之子的長槍交給公開兵庫，接受任何平民席否決；他終於明白勇敢也包含讓別人阻止自己。",
+    e7: "留在第十三艘船的最後一列槳位，不再領兵；每次靠岸，他先問誰不想上岸，再替那個人守住位置。",
   },
   nausicaa: {
     e1: "以費埃克斯使節身分留在伊薩卡，開設不問來歷的旅人之家；任何濕透的陌生人都能先得到衣服與麵包。",
@@ -1048,6 +1701,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "把自己的白紗撕成船帆標記，引導筏隊穿過無風海；她選擇與返鄉者同行，而非等待故事裡的英雄來求婚。",
     e4: "靠費埃克斯人的浮布袋撐過巨浪，回國後建立海難接待所，將每一位無名漂流者都當作可能歸來的親人。",
     e5: "成為兩島間第一位常駐使節，堅持任何同行與去留都由本人選擇；婚盟不再是國王交換航路的條件。",
+    e6: "把旅人之家的門開到議事廳旁，讓每個受法律影響的陌生人都能先有座位、衣服與說話的時間。",
+    e7: "成了第十三艘船與各港之間的使節，從不替任何人談婚盟或效忠，只替想同行的人確認那是自己的決定。",
   },
   telemachus: {
     e1: "與父親並肩走入港口，卻拒絕只做王位的影子；他召集同齡船員成立議席，讓歸來者也必須回答留下者的質問。",
@@ -1055,6 +1710,8 @@ const CREW_EPILOGUES: Record<CrewId, Record<EndingId, string>> = {
     e3: "接受船員推選而非血統任命，帶筏隊離開女神海岸；第一次掌舵時，他選擇的方向與父親完全不同。",
     e4: "用祖傳弓弦綁住三名落水者，自己最後才攀上殘骸；返鄉後，他把王子的稱號刻進沉船者石碑最下方。",
     e5: "在歸航議會保留年輕席，也讓每個年輕人自由決定同行或離岸；伊薩卡的未來第一次不由缺席的父親安排。",
+    e6: "放下繼承人的席位，改為主持年輕人的公開問答；他要求每一項長輩的計畫都先回答誰能說不。",
+    e7: "隨第十三艘船走過幾座港，又回伊薩卡幾次；他終於把父親的名字放在自己的名字旁邊，而不是前面。",
   },
 };
 
