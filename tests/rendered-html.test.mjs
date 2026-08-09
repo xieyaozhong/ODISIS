@@ -52,6 +52,9 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /皮洛斯支線/);
   assert.match(component, /弔念者石碑/);
   assert.match(component, /倖存者尾聲/);
+  assert.match(component, /航程總結/);
+  assert.match(component, /REPLAY COURSE/);
+  assert.match(styles, /voyage-chronicle/);
   assert.match(fleetEngine, /polyphemus/);
   assert.match(fleetEngine, /circe/);
   assert.match(fleetEngine, /cassandra/);

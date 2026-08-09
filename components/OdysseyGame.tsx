@@ -55,6 +55,7 @@ import {
   type StatBacklashEvent,
   type VoyageStats,
 } from "./choice-flow";
+import { buildVoyageChronicle } from "./voyage-chronicle";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -4914,6 +4915,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const romanceEpilogues = epilogueEndingId
     ? buildRomanceEpilogues(state, epilogueEndingId)
     : [];
+  const voyageChronicle = endingId ? buildVoyageChronicle(state) : null;
   const activeTriggerId =
     state.pendingConsequence?.triggeredBy ??
     state.pendingRecruitment?.crewId ??
@@ -5652,6 +5654,79 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                         </article>
                       ))}
                     </div>
+                  </section>
+                )}
+                {voyageChronicle && (
+                  <section className="voyage-chronicle" aria-labelledby="chronicle-title">
+                    <header className="voyage-chronicle__header">
+                      <div>
+                        <p>THE SHIP&apos;S ACCOUNT</p>
+                        <h2 id="chronicle-title">航程總結</h2>
+                      </div>
+                      <strong>{voyageChronicle.choicesMade} 次抉擇</strong>
+                    </header>
+                    <div className="voyage-chronicle__ledger" aria-label="航程摘要">
+                      <span><b>{voyageChronicle.crewAboard}</b> 名同行者</span>
+                      <span><b>{voyageChronicle.fallenCrew}</b> 名未歸者</span>
+                      <span><b>{voyageChronicle.departedCrew}</b> 名離船者</span>
+                    </div>
+                    <div className="voyage-chronicle__stats" aria-label="終局數值">
+                      {voyageChronicle.stats.map((stat) => (
+                        <span data-stat={stat.key} key={stat.key}>
+                          <small>{stat.label}</small>
+                          <strong>{stat.value}<i>/10</i></strong>
+                        </span>
+                      ))}
+                    </div>
+                    {voyageChronicle.routes.length > 0 && (
+                      <div className="voyage-chronicle__section">
+                        <span>你走過的支線</span>
+                        <ul>
+                          {voyageChronicle.routes.map((route) => (
+                            <li key={route.title}>
+                              <strong>{route.title}</strong>
+                              <p>{route.text}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {voyageChronicle.milestones.length > 0 && (
+                      <div className="voyage-chronicle__section">
+                        <span>留在航海誌上的事</span>
+                        <ul>
+                          {voyageChronicle.milestones.map((milestone) => (
+                            <li key={milestone.title}>
+                              <strong>{milestone.title}</strong>
+                              <p>{milestone.text}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {voyageChronicle.specialCrew.length > 0 && (
+                      <p className="voyage-chronicle__crew">
+                        <span>本輪曾同行的特殊船員</span>
+                        {voyageChronicle.specialCrew.join("、")}
+                      </p>
+                    )}
+                    {voyageChronicle.relics.length > 0 && (
+                      <div className="voyage-chronicle__relics" aria-label="保存的遺物">
+                        {voyageChronicle.relics.map((relic) => (
+                          <span key={relic.name} title={relic.name}>
+                            <i aria-hidden="true">{relic.sigil}</i>
+                            {relic.name}{relic.amount > 1 ? ` ×${relic.amount}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {voyageChronicle.replayHint && (
+                      <aside className="voyage-chronicle__replay">
+                        <span>REPLAY COURSE</span>
+                        <strong>{voyageChronicle.replayHint.title}</strong>
+                        <p>{voyageChronicle.replayHint.text}</p>
+                      </aside>
+                    )}
                   </section>
                 )}
                 <section className="survivor-epilogues" aria-labelledby="survivor-title">

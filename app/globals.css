@@ -2406,6 +2406,243 @@ h1:focus-visible {
   line-height: 1.65;
 }
 
+.voyage-chronicle {
+  margin-bottom: 26px;
+  padding: 20px 18px 18px;
+  border: 1px solid rgba(135, 180, 186, 0.28);
+  background:
+    linear-gradient(125deg, rgba(66, 124, 138, 0.14), transparent 48%),
+    rgba(15, 34, 41, 0.34);
+}
+
+.voyage-chronicle__header,
+.voyage-chronicle__ledger,
+.voyage-chronicle__stats,
+.voyage-chronicle__relics {
+  display: flex;
+}
+
+.voyage-chronicle__header {
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(168, 207, 207, 0.18);
+}
+
+.voyage-chronicle__header p,
+.voyage-chronicle__header h2,
+.voyage-chronicle__header strong {
+  margin: 0;
+}
+
+.voyage-chronicle__header p,
+.voyage-chronicle__section > span,
+.voyage-chronicle__crew span,
+.voyage-chronicle__replay > span {
+  color: rgba(162, 205, 209, 0.59);
+  font-size: 0.49rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.voyage-chronicle__header h2 {
+  margin-top: 3px;
+  color: var(--paper);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.voyage-chronicle__header strong {
+  flex: 0 0 auto;
+  color: #a9d6d4;
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+}
+
+.voyage-chronicle__ledger {
+  gap: 0;
+  margin: 14px 0 10px;
+}
+
+.voyage-chronicle__ledger span {
+  flex: 1;
+  padding: 0 9px;
+  border-left: 1px solid rgba(168, 207, 207, 0.17);
+  color: rgba(230, 237, 231, 0.62);
+  font-size: 0.56rem;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.voyage-chronicle__ledger span:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.voyage-chronicle__ledger span:last-child {
+  padding-right: 0;
+}
+
+.voyage-chronicle__ledger b {
+  display: block;
+  color: #d8e9de;
+  font-family: Georgia, "Noto Serif TC", serif;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.voyage-chronicle__stats {
+  gap: 7px;
+  padding: 10px 0 15px;
+}
+
+.voyage-chronicle__stats span {
+  flex: 1;
+  padding: 8px 6px;
+  border: 1px solid rgba(168, 207, 207, 0.16);
+  background: rgba(2, 14, 19, 0.25);
+  text-align: center;
+}
+
+.voyage-chronicle__stats small,
+.voyage-chronicle__stats strong,
+.voyage-chronicle__stats i {
+  display: block;
+}
+
+.voyage-chronicle__stats small {
+  color: rgba(229, 236, 228, 0.56);
+  font-size: 0.52rem;
+}
+
+.voyage-chronicle__stats strong {
+  margin-top: 2px;
+  color: #d7e8db;
+  font-family: Georgia, "Noto Serif TC", serif;
+  font-size: 1.04rem;
+  font-weight: 400;
+}
+
+.voyage-chronicle__stats i {
+  display: inline;
+  margin-left: 1px;
+  color: rgba(170, 205, 204, 0.56);
+  font-family: "Noto Sans TC", sans-serif;
+  font-size: 0.49rem;
+  font-style: normal;
+}
+
+.voyage-chronicle__section {
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(168, 207, 207, 0.14);
+}
+
+.voyage-chronicle__section ul {
+  display: grid;
+  gap: 8px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voyage-chronicle__section li {
+  padding-left: 10px;
+  border-left: 2px solid rgba(142, 200, 199, 0.45);
+}
+
+.voyage-chronicle__section strong,
+.voyage-chronicle__section p {
+  margin: 0;
+}
+
+.voyage-chronicle__section strong {
+  color: rgba(236, 239, 229, 0.9);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.voyage-chronicle__section p,
+.voyage-chronicle__crew,
+.voyage-chronicle__replay p {
+  color: rgba(226, 236, 229, 0.57);
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.61rem;
+  line-height: 1.65;
+}
+
+.voyage-chronicle__section p {
+  margin-top: 3px;
+}
+
+.voyage-chronicle__crew {
+  margin: 14px 0 0;
+  padding-top: 13px;
+  border-top: 1px solid rgba(168, 207, 207, 0.14);
+}
+
+.voyage-chronicle__crew span {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.voyage-chronicle__relics {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.voyage-chronicle__relics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px 5px 5px;
+  border: 1px solid rgba(207, 180, 117, 0.27);
+  color: rgba(234, 223, 188, 0.8);
+  font-size: 0.52rem;
+}
+
+.voyage-chronicle__relics i {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid rgba(219, 189, 121, 0.45);
+  border-radius: 50%;
+  color: #e3c57b;
+  font-family: "Noto Serif TC", serif;
+  font-size: 0.48rem;
+  font-style: normal;
+}
+
+.voyage-chronicle__replay {
+  margin-top: 15px;
+  padding: 12px 13px;
+  border-left: 2px solid rgba(212, 174, 99, 0.67);
+  background: rgba(113, 80, 33, 0.13);
+}
+
+.voyage-chronicle__replay > span,
+.voyage-chronicle__replay strong,
+.voyage-chronicle__replay p {
+  display: block;
+}
+
+.voyage-chronicle__replay strong {
+  margin-top: 4px;
+  color: #e0c17a;
+  font-family: "Noto Serif TC", "Songti TC", serif;
+  font-size: 0.66rem;
+}
+
+.voyage-chronicle__replay p {
+  margin: 5px 0 0;
+}
+
 .survivor-epilogues {
   margin-bottom: 26px;
   padding: 18px;
