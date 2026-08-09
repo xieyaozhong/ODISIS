@@ -88,3 +88,19 @@ test("chronicle records the key promises behind both hidden endings", () => {
     ["把帳說給眾人聽", "預言交還凡人", "四盞燈的公約"],
   );
 });
+
+test("chronicle preserves the distinct special-crew cargo covenants", () => {
+  const chronicle = buildVoyageChronicle(createState({
+    flags: {
+      circeGiantPact: true,
+      giantHearth: true,
+      giantBound: true,
+      identityCovenant: true,
+    },
+  }));
+
+  assert.deepEqual(
+    chronicle.milestones.map((milestone) => milestone.title),
+    ["航圖焚成禁食規約", "真名交給全船"],
+  );
+});

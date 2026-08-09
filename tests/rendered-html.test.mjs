@@ -77,8 +77,20 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(fleetEngine, /polyphemus: 3/);
   assert.match(fleetEngine, /CREW_RELATIONSHIPS/);
   assert.match(fleetEngine, /CARGO_CAPACITY = 8/);
+  assert.match(fleetEngine, /CARGO_LOAD_CAPACITY = 18/);
+  assert.match(fleetEngine, /buildFleetOperationalReport/);
+  assert.match(fleetEngine, /previewCrewDispatch/);
+  assert.match(component, /buildFleetOperationalReport\(state\)/);
+  assert.match(component, /航行警示/);
+  assert.match(component, /貨艙可用協作/);
+  assert.match(styles, /\.fleet-watch__risks/);
+  assert.match(styles, /\.fleet-watch__supports/);
   assert.doesNotMatch(component, /describeDelta|choice__deltas|choice-delta-preview|aria-label="數值影響"/);
   assert.doesNotMatch(styles, /choice__deltas|choice-delta-preview/);
+  assert.doesNotMatch(onboarding, /人心 \+1|神怒 −1|選項預示/);
+  assert.match(onboarding, /選擇之後/);
+  assert.doesNotMatch(component, /每個選項都會顯示三值的直接增減|每道命令旁都會浮出/);
+  assert.match(component, /\{manifestOpen && \(\s*<button\s*className="manifest-scrim is-open"/s);
   assert.doesNotMatch(component, /Christopher Nolan|Matt Damon|Universal|IMAX/);
   assert.doesNotMatch(layout, /codex-preview|Starter Project/);
   assert.match(layout, /og-v6\.png/);
@@ -117,7 +129,7 @@ test("keeps every branch connected to a real scene", async () => {
     ...component.matchAll(/next: "([a-z]+\d+)"/g),
   ].map((match) => match[1]);
 
-  assert.equal(sceneKeys.size, 68);
+  assert.equal(sceneKeys.size, 70);
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("s")).sort(),
     Array.from({ length: 23 }, (_, index) =>
@@ -152,7 +164,7 @@ test("keeps every branch connected to a real scene", async () => {
   );
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("op")).sort(),
-    ["op01", "op02", "op03"],
+    ["op01", "op02", "op03", "op04", "op05"],
   );
   assert.deepEqual(
     [...sceneKeys].filter((key) => key.startsWith("ro")).sort(),
@@ -185,6 +197,8 @@ test("keeps every branch connected to a real scene", async () => {
     "op01",
     "op02",
     "op03",
+    "op04",
+    "op05",
     "ro01",
   ]) {
     assert.match(component, new RegExp(`event: "${target}"`));
@@ -229,7 +243,71 @@ test("requires a concrete cause for every crew loss effect", async () => {
   );
 });
 
-test("assigns unique, readable event art metadata to all 68 scenes", async () => {
+test("routes special-crew cargo bargains into later survival choices", async () => {
+  const component = await readFile(
+    new URL("components/OdysseyGame.tsx", root),
+    "utf8",
+  );
+
+  const giantHearth = component.match(
+    /^  op04: \{([\s\S]+?)(?=^  s11: \{)/m,
+  );
+  assert.ok(giantHearth);
+  for (const token of [
+    "circeGiantPact",
+    "giantHearth",
+    "trojanEmber",
+    "underworldChart",
+    "giantHunger",
+  ]) {
+    assert.match(giantHearth[1], new RegExp(token));
+  }
+  assert.match(
+    component,
+    /from: "ci03",\s*to: "s11",\s*event: "op04"/s,
+  );
+  assert.match(component, /state\.flags\.giantHearth/);
+  assert.match(component, /giantHearthKept/);
+
+  const strait = component.match(
+    /^  s13: \{([\s\S]+?)(?=^  s14: \{)/m,
+  );
+  assert.ok(strait);
+  assert.match(strait[1], /next: "s14"/);
+  assert.match(strait[1], /requires: \(state\) => \(state\.cargo\.rations \?\? 0\) >= 1/);
+  assert.match(strait[1], /requirement: "需要 1 份軍糧"/);
+
+  const sunIsland = component.match(
+    /^  s14: \{([\s\S]+?)(?=^  s15: \{)/m,
+  );
+  assert.ok(sunIsland);
+  assert.match(sunIsland[1], /state\.flags\.giantHearthKept/);
+  assert.match(sunIsland[1], /giantHearthSurvived/);
+  assert.match(sunIsland[1], /next: "s17"/);
+
+  const identityCovenant = component.match(
+    /^  op05: \{([\s\S]+?)(?=^  s07: \{)/m,
+  );
+  assert.ok(identityCovenant);
+  for (const token of [
+    "identityCovenant",
+    "eidotheaTrust",
+    "tideShell",
+    "shapeshifterPanic",
+  ]) {
+    assert.match(identityCovenant[1], new RegExp(token));
+  }
+  assert.match(
+    component,
+    /from: "ci05",\s*to: "s09",\s*event: "op05"/s,
+  );
+  assert.match(
+    component,
+    /from: "op05",\s*to: "s09",\s*event: "op02"/s,
+  );
+});
+
+test("assigns unique, readable event art metadata to all 70 scenes", async () => {
   const component = await readFile(
     new URL("components/OdysseyGame.tsx", root),
     "utf8",
@@ -256,7 +334,7 @@ test("assigns unique, readable event art metadata to all 68 scenes", async () =>
     });
   });
 
-  assert.equal(artByScene.size, 68);
+  assert.equal(artByScene.size, 70);
   const art = [...artByScene.values()];
   assert.deepEqual(
     [...new Set(art.map((entry) => entry.file))].sort(),

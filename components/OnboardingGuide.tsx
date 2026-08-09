@@ -193,18 +193,18 @@ function ChoicePrimer() {
   return (
     <div className={styles.choicePrimer}>
       <article>
-        <span>選項預示</span>
+        <span>下令之前</span>
         <strong>沿岸航行，約束最後的掠奪</strong>
         <div>
-          <em data-stat="hearts">人心 +1</em>
-          <em data-stat="wrath">神怒 −1</em>
+          <em data-stat="hearts">以船員安全為先</em>
+          <em data-stat="wrath">拒絕褻瀆海神</em>
         </div>
       </article>
       <span className={styles.choiceArrow} aria-hidden="true">→</span>
       <article className={styles.hiddenCost}>
-        <span>故事保留</span>
-        <strong>人物反應、道具與支線</strong>
-        <p>你能判斷方向，但不能在下令前知道所有結果。</p>
+        <span>選擇之後</span>
+        <strong>數值、人物、道具與支線</strong>
+        <p>結果會立刻在當前場景揭露；你能判斷理由，但不能在下令前知道全部代價。</p>
       </article>
     </div>
   );

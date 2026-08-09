@@ -6,16 +6,16 @@ const socialImage = new URL("og-v6.png", siteUrl).toString();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "Odysseus｜68 幕互動冒險",
+  title: "Odysseus｜70 幕互動冒險",
   description:
-    "踏上 68 幕奧德修斯歸途：管理 0–10 的智謀、人心與神怒，招募 17 名船員，經歷個人事件、多人派遣、衝突與七種結局。",
+    "踏上 70 幕奧德修斯歸途：管理 0–10 的智謀、人心與神怒，招募 17 名船員，處理貨艙、備糧、多人岔歌與七種結局。",
   applicationName: "Odysseus",
   authors: [{ name: "Odysseus" }],
   alternates: { canonical: siteUrl },
   openGraph: {
-    title: "Odysseus｜68 幕互動冒險",
+    title: "Odysseus｜70 幕互動冒險",
     description:
-      "三值觸及極限就會反噬；招募 17 名船員，派遣不同同伴迎戰危機，讓羈絆與愛情改寫歸途。",
+      "三值觸及極限就會反噬；招募 17 名船員，讓羈絆、愛情、備糧與貨艙壓力一起改寫歸途。",
     url: siteUrl,
     siteName: "Odysseus",
     locale: "zh_TW",
@@ -31,9 +31,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Odysseus｜68 幕互動冒險",
+    title: "Odysseus｜70 幕互動冒險",
     description:
-      "0–10 三值反噬、17 名船員、12 個個人事件、3 個多人派遣，以及由存活者共同寫成的愛情結算。",
+      "0–10 三值反噬、17 名船員、12 個個人事件、5 段多人岔歌，以及由存活者共同寫成的愛情結算。",
     images: [socialImage],
   },
 };

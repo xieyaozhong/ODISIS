@@ -2,16 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  activeCrewCargoSupports,
+  activeCrewRelationshipEffects,
   aboardCrew,
   applyFleetEffects,
+  assessFleetOperationalRisks,
+  buildFleetOperationalReport,
   buildSurvivorEpilogues,
   CARGO_CAPACITY,
   CARGO_CATALOG,
+  CARGO_LOAD_CAPACITY,
+  CARGO_LOAD_UNITS,
+  canStowCargo,
+  cargoLoadForItem,
+  cargoLoadReport,
   completeRecruitmentTransfer,
   CREW_BERTH_COSTS,
   CREW_CAPACITY,
   CREW_CATALOG,
   CREW_LOSS_CATALOG,
+  CREW_OPERATIONAL_PROFILES,
   CREW_RELATIONSHIPS,
   createInitialCargo,
   createInitialCrew,
@@ -20,10 +30,16 @@ import {
   hasItem,
   MORTAL_CREW_IDS,
   normalizeFleetState,
+  occupiedCargoLoad,
   occupiedCargoSlots,
+  occupiedCrewCargoBurden,
   occupiedCrewBerths,
+  previewCrewDispatch,
   previewCrewDismissal,
+  provisionReport,
+  requiredRationReserve,
   requiredCrewBerthsForRecruitment,
+  SPECIAL_CREW_RISK_RULES,
 } from "../components/fleet-engine.ts";
 
 function createFleet() {
@@ -571,4 +587,186 @@ test("builds one individualized epilogue for every actual survivor", () => {
     /警告未被完整聽完/,
   );
   assert.equal(epilogues.every((entry) => entry.text.length > 20), true);
+});
+
+test("reports physical cargo load independently from the legacy item-slot limit", () => {
+  const fleet = createFleet();
+  const initial = cargoLoadReport(fleet);
+
+  assert.equal(CARGO_LOAD_CAPACITY, 18);
+  assert.equal(initial.cargoLoad, 3);
+  assert.equal(initial.crewBurden, 0);
+  assert.equal(initial.totalLoad, 3);
+  assert.equal(initial.remainingLoad, 15);
+  assert.equal(occupiedCargoLoad(fleet), 3);
+  assert.equal(cargoLoadForItem("winnowingOar", 2), 6);
+  assert.equal(
+    Object.values(CARGO_LOAD_UNITS).every((load) => Number.isInteger(load) && load > 0),
+    true,
+  );
+
+  fleet.crew.polyphemus = "aboard";
+  assert.equal(occupiedCrewCargoBurden(fleet), 4);
+  assert.equal(cargoLoadReport(fleet).totalLoad, 7);
+
+  fleet.cargo = { rations: 5, namesMast: 3 };
+  const packed = cargoLoadReport(fleet);
+  assert.equal(packed.totalLoad, CARGO_LOAD_CAPACITY);
+  assert.equal(packed.remainingLoad, 0);
+  assert.equal(canStowCargo(fleet, "blackWine"), false);
+
+  const slotsFilled = createFleet();
+  slotsFilled.cargo = Object.fromEntries(
+    Object.keys(CARGO_CATALOG)
+      .slice(0, CARGO_CAPACITY)
+      .map((itemId) => [itemId, 1]),
+  );
+  assert.equal(cargoLoadReport(slotsFilled).remainingSlots, 0);
+  assert.equal(canStowCargo(slotsFilled, "goldenNet"), false);
+});
+
+test("calculates reserve rations and exposes giant hunger without applying an automatic penalty", () => {
+  const fleet = createFleet();
+  assert.equal(requiredRationReserve(fleet), 2);
+  assert.deepEqual(provisionReport(fleet), {
+    rations: 2,
+    requiredReserve: 2,
+    surplus: 0,
+    shortfall: 0,
+  });
+
+  fleet.crew.polyphemus = "aboard";
+  assert.equal(CREW_OPERATIONAL_PROFILES.polyphemus.rationReserve, 2);
+  assert.equal(requiredRationReserve(fleet), 5);
+  assert.equal(provisionReport(fleet).shortfall, 3);
+
+  const risks = assessFleetOperationalRisks(fleet);
+  assert.ok(risks.some((risk) => risk.id === "rations-shortfall"));
+  assert.ok(
+    risks.some(
+      (risk) =>
+        risk.id === "giant-hunger" &&
+        risk.severity === "critical" &&
+        risk.crewIds.includes("polyphemus"),
+    ),
+  );
+
+  const unchanged = applyFleetEffects(fleet, []);
+  assert.deepEqual(unchanged.crew, fleet.crew);
+  assert.deepEqual(unchanged.cargo, fleet.cargo);
+  assert.deepEqual(unchanged.crewLosses, fleet.crewLosses);
+  assert.deepEqual(unchanged.events, []);
+});
+
+test("surfaces special-crew requirements only while their mitigations are absent", () => {
+  const crewIds = [...new Set(SPECIAL_CREW_RISK_RULES.flatMap((rule) => rule.crewIds))];
+  const fleet = createFleetWithAboard(crewIds);
+  fleet.cargo = { rations: 2 };
+
+  const unmitigated = assessFleetOperationalRisks(fleet)
+    .filter((risk) => risk.source === "special-crew")
+    .map((risk) => risk.id)
+    .sort();
+  assert.deepEqual(
+    unmitigated,
+    SPECIAL_CREW_RISK_RULES.map((rule) => rule.id).sort(),
+  );
+
+  const witnessedOmens = assessFleetOperationalRisks({
+    ...fleet,
+    flags: { identityCovenant: true },
+  });
+  assert.equal(
+    witnessedOmens.some((risk) => risk.id === "omens-schism"),
+    false,
+    "the public identity covenant replaces the missing tide shell as shared verification",
+  );
+
+  fleet.cargo = {
+    rations: requiredRationReserve(fleet),
+    molyRoot: 1,
+    sirenScore: 1,
+    tideShell: 1,
+    cassandraThread: 1,
+    trojanEmber: 1,
+  };
+  assert.deepEqual(
+    assessFleetOperationalRisks(fleet).filter(
+      (risk) => risk.source === "special-crew",
+    ),
+    [],
+  );
+
+  const report = buildFleetOperationalReport(fleet);
+  assert.equal(report.cargo.totalLoad, CARGO_LOAD_CAPACITY);
+  assert.equal(report.provisions.shortfall, 0);
+  assert.ok(report.supports.length >= 5);
+  assert.equal(report.risks.some((risk) => risk.source === "special-crew"), false);
+});
+
+test("scores crew dispatches from active bonds, tensions, and cargo support", () => {
+  const fleet = createFleetWithAboard([
+    "eurylocus",
+    "circe",
+    "ligeia",
+    "polyphemus",
+    "neoptolemus",
+  ]);
+  fleet.cargo = {
+    rations: 5,
+    blackWine: 1,
+    molyRoot: 1,
+    sirenScore: 1,
+    trojanEmber: 1,
+  };
+
+  const relationships = activeCrewRelationshipEffects(fleet);
+  assert.ok(
+    relationships.some(
+      (effect) =>
+        effect.relationshipId === "forbidden-harmony" &&
+        effect.dispatchModifier === 1,
+    ),
+  );
+  assert.ok(
+    relationships.some(
+      (effect) =>
+        effect.relationshipId === "spear-and-boulder" &&
+        effect.dispatchModifier === -1,
+    ),
+  );
+
+  const forceTeam = previewCrewDispatch(
+    fleet,
+    ["polyphemus", "neoptolemus"],
+    "force",
+  );
+  assert.equal(forceTeam.available, true);
+  assert.equal(forceTeam.baseScore, 8);
+  assert.equal(forceTeam.relationshipModifier, -1);
+  assert.equal(forceTeam.cargoModifier, 1);
+  assert.equal(forceTeam.totalScore, 8);
+  assert.deepEqual(forceTeam.cargoSupports.map((support) => support.id), [
+    "neoptolemus-ember",
+  ]);
+
+  const songTeam = previewCrewDispatch(fleet, ["circe", "ligeia"], "navigation");
+  assert.equal(songTeam.baseScore, 3);
+  assert.equal(songTeam.relationshipModifier, 1);
+  assert.equal(songTeam.cargoModifier, 1);
+  assert.equal(songTeam.totalScore, 5);
+  assert.deepEqual(songTeam.cargoSupports.map((support) => support.id), [
+    "ligeia-score",
+  ]);
+  assert.deepEqual(
+    activeCrewCargoSupports(fleet, ["circe"])
+      .map((support) => support.id)
+      .sort(),
+    ["circe-moly"],
+  );
+
+  const unavailable = previewCrewDispatch(fleet, ["circe", "cassandra"], "omens");
+  assert.equal(unavailable.available, false);
+  assert.deepEqual(unavailable.unavailableCrewIds, ["cassandra"]);
+  assert.equal(unavailable.totalScore, 0);
 });

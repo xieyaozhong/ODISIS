@@ -465,7 +465,7 @@ export const CARGO_CATALOG = {
   moiraDial: {
     name: "摩伊賴三衡盤",
     kind: "神諭儀",
-    description: "卡珊德拉的紅線穿過雅典娜刻下的三道刻度。持有時，選項會顯示智謀、人心與神怒的直接增減。",
+    description: "卡珊德拉的紅線穿過雅典娜刻下的三道刻度。持有時，選定後會立刻揭露智謀、人心與神怒的直接變化；仍被命運遮住的代價不會預告。",
     sigil: "衡",
   },
   winnowingOar: {
@@ -478,6 +478,31 @@ export const CARGO_CATALOG = {
 
 export type ItemId = keyof typeof CARGO_CATALOG;
 export type CargoHold = Partial<Record<ItemId, number>>;
+
+// The existing cargo capacity intentionally counts distinct item stacks.  Load
+// units add a second, physical constraint for future events without changing
+// the save format or the current item effect behaviour.
+export const CARGO_LOAD_UNITS = {
+  rations: 1,
+  trojanEmber: 1,
+  blackWine: 2,
+  lotusSalt: 1,
+  windBag: 2,
+  hermesCoin: 1,
+  molyRoot: 1,
+  underworldChart: 1,
+  sirenScore: 1,
+  goldenNet: 2,
+  namesMast: 3,
+  phaeacianSeal: 1,
+  oliveRing: 1,
+  atreusSeal: 1,
+  cassandraThread: 1,
+  sealSkin: 2,
+  tideShell: 1,
+  moiraDial: 2,
+  winnowingOar: 3,
+} as const satisfies Record<ItemId, number>;
 
 export type FleetState = {
   crew: CrewRoster;
@@ -513,6 +538,278 @@ export type FleetEffect =
   | { type: "clearCargo" };
 
 export const CARGO_CAPACITY = 8;
+
+/**
+ * Unlike cargo slots, load represents the real mass and awkward space used
+ * below deck.  It is deliberately checked through the report helpers below;
+ * old saves and ordinary item effects remain valid even when they exceed it.
+ */
+export const CARGO_LOAD_CAPACITY = 18;
+export const RATION_BERTH_DIVISOR = 3;
+
+export type CrewDispatchDomain =
+  | "force"
+  | "navigation"
+  | "remedy"
+  | "omens"
+  | "diplomacy"
+  | "command";
+
+export type CrewOperationalProfile = {
+  /** Permanent hold space occupied by this crew member's body, gear, or retinue. */
+  cargoBurden: number;
+  /** Extra ration crates that must be kept in reserve while this crew member is aboard. */
+  rationReserve: number;
+  /** Dispatch strengths are additive when a crew member is selected for a task. */
+  dispatch: Partial<Record<CrewDispatchDomain, number>>;
+};
+
+/**
+ * Data-only crew capabilities.  A scene can consume these values to present a
+ * dispatch choice without duplicating special-crew rules in the UI.
+ */
+export const CREW_OPERATIONAL_PROFILES = {
+  eurylocus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, force: 1 },
+  },
+  polites: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { diplomacy: 2, command: 1 },
+  },
+  perimedes: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 3, command: 1 },
+  },
+  elpenor: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 1, diplomacy: 1 },
+  },
+  eurybates: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, diplomacy: 1 },
+  },
+  antiphus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { force: 2, navigation: 1 },
+  },
+  ianthe: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { remedy: 3, diplomacy: 1 },
+  },
+  polyphemus: {
+    cargoBurden: 4,
+    rationReserve: 2,
+    dispatch: { force: 4 },
+  },
+  circe: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { remedy: 4, omens: 2 },
+  },
+  ligeia: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { navigation: 3, diplomacy: 2 },
+  },
+  nausithous: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { navigation: 3, diplomacy: 2 },
+  },
+  cassandra: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { omens: 4, diplomacy: 1 },
+  },
+  eidothea: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { omens: 4, navigation: 2 },
+  },
+  mentes: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { command: 3, diplomacy: 3 },
+  },
+  neoptolemus: {
+    cargoBurden: 1,
+    rationReserve: 0,
+    dispatch: { force: 4, command: 1 },
+  },
+  nausicaa: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { diplomacy: 3, navigation: 1 },
+  },
+  telemachus: {
+    cargoBurden: 0,
+    rationReserve: 0,
+    dispatch: { force: 2, command: 2 },
+  },
+} as const satisfies Record<CrewId, CrewOperationalProfile>;
+
+export type CrewCargoSupport = {
+  id: string;
+  crewId: CrewId;
+  itemId: ItemId;
+  domain: CrewDispatchDomain;
+  bonus: number;
+  label: string;
+};
+
+/** Cargo that lets a special crew member use their talent more safely or fully. */
+export const CREW_CARGO_SUPPORTS = [
+  {
+    id: "giant-black-wine",
+    crewId: "polyphemus",
+    itemId: "blackWine",
+    domain: "diplomacy",
+    bonus: 1,
+    label: "黑酒安撫巨人的怒氣",
+  },
+  {
+    id: "circe-moly",
+    crewId: "circe",
+    itemId: "molyRoot",
+    domain: "remedy",
+    bonus: 1,
+    label: "茉莉根讓瑟西的藥術可控",
+  },
+  {
+    id: "ligeia-score",
+    crewId: "ligeia",
+    itemId: "sirenScore",
+    domain: "navigation",
+    bonus: 1,
+    label: "海妖樂譜校正歌聲的航向",
+  },
+  {
+    id: "eidothea-shell",
+    crewId: "eidothea",
+    itemId: "tideShell",
+    domain: "omens",
+    bonus: 1,
+    label: "潮汐螺殼放大伊多忒亞的預見",
+  },
+  {
+    id: "cassandra-thread",
+    crewId: "cassandra",
+    itemId: "cassandraThread",
+    domain: "omens",
+    bonus: 1,
+    label: "卡珊德拉的線索讓預言能被追溯",
+  },
+  {
+    id: "neoptolemus-ember",
+    crewId: "neoptolemus",
+    itemId: "trojanEmber",
+    domain: "force",
+    bonus: 1,
+    label: "特洛伊餘燼使尼俄普托勒摩斯收束戰意",
+  },
+  {
+    id: "mentes-chart",
+    crewId: "mentes",
+    itemId: "underworldChart",
+    domain: "command",
+    bonus: 1,
+    label: "冥界海圖替門忒斯補全指揮線",
+  },
+  {
+    id: "nausithous-seal",
+    crewId: "nausithous",
+    itemId: "phaeacianSeal",
+    domain: "diplomacy",
+    bonus: 1,
+    label: "費埃西亞印璽為瑙西托斯開啟港口",
+  },
+] as const satisfies readonly CrewCargoSupport[];
+
+export type SpecialCrewRiskCondition = "ration-shortfall" | "missing-item";
+
+export type SpecialCrewRiskRule = {
+  id: string;
+  crewIds: readonly CrewId[];
+  condition: SpecialCrewRiskCondition;
+  severity: "warning" | "critical";
+  itemId?: ItemId;
+  relationshipId?: string;
+  title: string;
+  description: string;
+};
+
+/**
+ * These risks are reported, never applied automatically.  Events can decide
+ * whether a warning costs a stat, blocks a route, or becomes a casualty.
+ */
+export const SPECIAL_CREW_RISK_RULES = [
+  {
+    id: "giant-hunger",
+    crewIds: ["polyphemus"],
+    condition: "ration-shortfall",
+    severity: "critical",
+    title: "巨人的飢餓",
+    description: "獨眼巨人的口糧高於普通船員；存糧不足時，他的保護會轉成威脅。",
+  },
+  {
+    id: "witch-dissent",
+    crewIds: ["circe", "eurylocus"],
+    condition: "missing-item",
+    itemId: "molyRoot",
+    relationshipId: "witch-and-dissent",
+    severity: "warning",
+    title: "女巫與副手的猜忌",
+    description: "沒有茉莉根作為約束，瑟西與歐律洛科斯的每次命令都可能分裂甲板。",
+  },
+  {
+    id: "siren-order",
+    crewIds: ["ligeia", "eurylocus"],
+    condition: "missing-item",
+    itemId: "sirenScore",
+    relationshipId: "song-and-order",
+    severity: "warning",
+    title: "歌聲越過船令",
+    description: "沒有樂譜校準，利吉亞的歌會與副手的船令彼此壓過對方。",
+  },
+  {
+    id: "omens-schism",
+    crewIds: ["eidothea", "cassandra"],
+    condition: "missing-item",
+    itemId: "tideShell",
+    relationshipId: "faces-and-omens",
+    severity: "warning",
+    title: "兩種預言",
+    description: "潮汐螺殼不在艙內時，伊多忒亞與卡珊德拉的預言難以相互驗證。",
+  },
+  {
+    id: "trojan-wound",
+    crewIds: ["neoptolemus", "cassandra"],
+    condition: "missing-item",
+    itemId: "cassandraThread",
+    relationshipId: "trojan-wound",
+    severity: "warning",
+    title: "特洛伊舊傷",
+    description: "卡珊德拉的線索若不在場，尼俄普托勒摩斯與她會把舊戰的責任帶回船上。",
+  },
+  {
+    id: "spear-and-boulder",
+    crewIds: ["neoptolemus", "polyphemus"],
+    condition: "missing-item",
+    itemId: "trojanEmber",
+    relationshipId: "spear-and-boulder",
+    severity: "warning",
+    title: "長矛與巨石",
+    description: "沒有特洛伊餘燼提醒戰爭代價，戰士與巨人會爭奪誰有資格保護這艘船。",
+  },
+] as const satisfies readonly SpecialCrewRiskRule[];
 
 const CASUALTY_ORDER: CrewId[] = [
   "antiphus",
@@ -639,6 +936,29 @@ export function activeRelationshipsForCrew(
       (relationship.crew as readonly CrewId[]).includes(crewId) &&
       relationship.crew.every((memberId) => state.crew[memberId] === "aboard"),
   );
+}
+
+export type ActiveCrewRelationshipEffect = {
+  relationshipId: string;
+  crew: readonly [CrewId, CrewId];
+  label: string;
+  tone: CrewRelationship["tone"];
+  /** Bonds cooperate when sent together; tensions interfere with one another. */
+  dispatchModifier: 1 | -1;
+};
+
+export function activeCrewRelationshipEffects(
+  state: Pick<FleetState, "crew">,
+): ActiveCrewRelationshipEffect[] {
+  return CREW_RELATIONSHIPS.filter((relationship) =>
+    relationship.crew.every((crewId) => state.crew[crewId] === "aboard"),
+  ).map((relationship) => ({
+    relationshipId: relationship.id,
+    crew: relationship.crew,
+    label: relationship.label,
+    tone: relationship.tone,
+    dispatchModifier: relationship.tone === "bond" ? 1 : -1,
+  }));
 }
 
 export type CrewDismissalFollower = {
@@ -796,6 +1116,309 @@ export function occupiedCargoSlots(state: Pick<FleetState, "cargo">) {
   return (Object.keys(CARGO_CATALOG) as ItemId[]).filter(
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   ).length;
+}
+
+function normalizedCargoAmount(amount: number) {
+  if (!Number.isFinite(amount)) return 0;
+  return Math.max(0, Math.floor(amount));
+}
+
+/** Returns the physical hold load for a given stack, not its number of slots. */
+export function cargoLoadForItem(itemId: ItemId, amount = 1) {
+  return CARGO_LOAD_UNITS[itemId] * normalizedCargoAmount(amount);
+}
+
+export function occupiedCargoLoad(state: Pick<FleetState, "cargo">) {
+  return (Object.keys(CARGO_CATALOG) as ItemId[]).reduce(
+    (total, itemId) => total + cargoLoadForItem(itemId, state.cargo[itemId] ?? 0),
+    0,
+  );
+}
+
+/** Special passengers can consume hold volume beyond their berth cost. */
+export function occupiedCrewCargoBurden(state: Pick<FleetState, "crew">) {
+  return aboardCrew(state).reduce(
+    (total, crewId) => total + CREW_OPERATIONAL_PROFILES[crewId].cargoBurden,
+    0,
+  );
+}
+
+export type CargoLoadReport = {
+  cargoLoad: number;
+  crewBurden: number;
+  totalLoad: number;
+  capacity: number;
+  remainingLoad: number;
+  overload: number;
+  cargoSlots: number;
+  remainingSlots: number;
+};
+
+export function cargoLoadReport(
+  state: Pick<FleetState, "crew" | "cargo">,
+): CargoLoadReport {
+  const cargoLoad = occupiedCargoLoad(state);
+  const crewBurden = occupiedCrewCargoBurden(state);
+  const totalLoad = cargoLoad + crewBurden;
+  const cargoSlots = occupiedCargoSlots(state);
+  return {
+    cargoLoad,
+    crewBurden,
+    totalLoad,
+    capacity: CARGO_LOAD_CAPACITY,
+    remainingLoad: Math.max(0, CARGO_LOAD_CAPACITY - totalLoad),
+    overload: Math.max(0, totalLoad - CARGO_LOAD_CAPACITY),
+    cargoSlots,
+    remainingSlots: Math.max(0, CARGO_CAPACITY - cargoSlots),
+  };
+}
+
+/**
+ * A non-mutating stowage check.  It enforces both distinct-stack capacity and
+ * physical load capacity, while applyFleetEffects keeps its legacy semantics.
+ */
+export function canStowCargo(
+  state: Pick<FleetState, "crew" | "cargo">,
+  itemId: ItemId,
+  amount = 1,
+) {
+  const addedLoad = cargoLoadForItem(itemId, amount);
+  if (addedLoad <= 0) return false;
+
+  const report = cargoLoadReport(state);
+  const addsNewSlot = !hasItem(state, itemId);
+  return (
+    report.overload === 0 &&
+    report.remainingLoad >= addedLoad &&
+    (!addsNewSlot || report.remainingSlots > 0)
+  );
+}
+
+export type ProvisionReport = {
+  rations: number;
+  requiredReserve: number;
+  surplus: number;
+  shortfall: number;
+};
+
+/**
+ * Rations represent voyage crates rather than individual meals.  Three berth
+ * units need one reserve crate; special passengers may demand additional crates.
+ */
+export function requiredRationReserve(state: Pick<FleetState, "crew">) {
+  const baseReserve = Math.ceil(
+    occupiedCrewBerths(state) / RATION_BERTH_DIVISOR,
+  );
+  const specialReserve = aboardCrew(state).reduce(
+    (total, crewId) =>
+      total + CREW_OPERATIONAL_PROFILES[crewId].rationReserve,
+    0,
+  );
+  return baseReserve + specialReserve;
+}
+
+export function provisionReport(
+  state: Pick<FleetState, "crew" | "cargo">,
+): ProvisionReport {
+  const rations = normalizedCargoAmount(state.cargo.rations ?? 0);
+  const requiredReserve = requiredRationReserve(state);
+  return {
+    rations,
+    requiredReserve,
+    surplus: Math.max(0, rations - requiredReserve),
+    shortfall: Math.max(0, requiredReserve - rations),
+  };
+}
+
+export function activeCrewCargoSupports(
+  state: Pick<FleetState, "crew" | "cargo">,
+  crewIds: readonly CrewId[] = aboardCrew(state),
+): CrewCargoSupport[] {
+  const selected = new Set(crewIds);
+  return CREW_CARGO_SUPPORTS.filter(
+    (support) =>
+      selected.has(support.crewId) &&
+      state.crew[support.crewId] === "aboard" &&
+      hasItem(state, support.itemId),
+  ).map((support) => ({ ...support }));
+}
+
+export type FleetOperationalRisk = {
+  id: string;
+  source: "cargo" | "provisions" | "special-crew";
+  severity: "warning" | "critical";
+  crewIds: CrewId[];
+  relationshipId?: string;
+  mitigationItemId?: ItemId;
+  title: string;
+  description: string;
+};
+
+/** Story flags may resolve a practical risk without changing the cargo itself. */
+export type OperationalFleetState = Pick<FleetState, "crew" | "cargo"> & {
+  flags?: Readonly<Record<string, boolean>>;
+};
+
+/**
+ * Reveals current shipboard dangers without forcing an outcome.  The caller
+ * can turn a risk into narrative, a dispatch penalty, or a casualty as needed.
+ */
+export function assessFleetOperationalRisks(
+  state: OperationalFleetState,
+): FleetOperationalRisk[] {
+  const risks: FleetOperationalRisk[] = [];
+  const cargo = cargoLoadReport(state);
+  const provisions = provisionReport(state);
+  const livingCrew = aboardCrew(state);
+  const publicIdentityCovenant = Boolean(
+    state.flags?.identityCovenant || state.flags?.faceCouncil,
+  );
+
+  if (cargo.overload > 0) {
+    risks.push({
+      id: "cargo-overload",
+      source: "cargo",
+      severity: "critical",
+      crewIds: [],
+      title: "貨艙超載",
+      description: `貨艙超出 ${cargo.overload} 單位負載；在風浪或緊急轉舵時會拖慢全船。`,
+    });
+  }
+
+  if (provisions.shortfall > 0 && livingCrew.length > 0) {
+    risks.push({
+      id: "rations-shortfall",
+      source: "provisions",
+      severity: "critical",
+      crewIds: livingCrew,
+      title: "備糧不足",
+      description: `現有糧箱比最低備糧少 ${provisions.shortfall} 箱；長航或爭執都可能讓它立刻惡化。`,
+    });
+  }
+
+  (SPECIAL_CREW_RISK_RULES as readonly SpecialCrewRiskRule[]).forEach((rule) => {
+    if (!rule.crewIds.every((crewId) => state.crew[crewId] === "aboard")) {
+      return;
+    }
+    const triggered =
+      rule.condition === "ration-shortfall"
+        ? provisions.shortfall > 0
+        : !rule.itemId ||
+          (!hasItem(state, rule.itemId) &&
+            !(rule.id === "omens-schism" && publicIdentityCovenant));
+    if (!triggered) return;
+
+    risks.push({
+      id: rule.id,
+      source: "special-crew",
+      severity: rule.severity,
+      crewIds: [...rule.crewIds],
+      ...(rule.relationshipId
+        ? { relationshipId: rule.relationshipId }
+        : {}),
+      ...(rule.itemId ? { mitigationItemId: rule.itemId } : {}),
+      title: rule.title,
+      description: rule.description,
+    });
+  });
+
+  return risks;
+}
+
+export type CrewDispatchPreview = {
+  requestedCrewIds: CrewId[];
+  assignedCrewIds: CrewId[];
+  unavailableCrewIds: CrewId[];
+  domain: CrewDispatchDomain;
+  available: boolean;
+  baseScore: number;
+  relationshipModifier: number;
+  cargoModifier: number;
+  totalScore: number;
+  relationships: ActiveCrewRelationshipEffect[];
+  cargoSupports: CrewCargoSupport[];
+  risks: FleetOperationalRisk[];
+};
+
+/**
+ * Scores a selected crew team for a route, rescue, or confrontation.  Active
+ * bonds help only when both people are sent; active tensions impose friction.
+ */
+export function previewCrewDispatch(
+  state: OperationalFleetState,
+  crewIds: readonly CrewId[],
+  domain: CrewDispatchDomain,
+): CrewDispatchPreview {
+  const requestedCrewIds = [...new Set(crewIds)];
+  const unavailableCrewIds = requestedCrewIds.filter(
+    (crewId) => state.crew[crewId] !== "aboard",
+  );
+  const assignedCrewIds = requestedCrewIds.filter(
+    (crewId) => state.crew[crewId] === "aboard",
+  );
+  const selected = new Set(assignedCrewIds);
+  const available = requestedCrewIds.length > 0 && unavailableCrewIds.length === 0;
+  const relationships = activeCrewRelationshipEffects(state).filter((effect) =>
+    effect.crew.every((crewId) => selected.has(crewId)),
+  );
+  const cargoSupports = activeCrewCargoSupports(state, assignedCrewIds).filter(
+    (support) => support.domain === domain,
+  );
+  const baseScore = assignedCrewIds.reduce(
+    (total, crewId) =>
+      total + (CREW_OPERATIONAL_PROFILES[crewId].dispatch[domain] ?? 0),
+    0,
+  );
+  const relationshipModifier = relationships.reduce(
+    (total, effect) => total + effect.dispatchModifier,
+    0,
+  );
+  const cargoModifier = cargoSupports.reduce(
+    (total, support) => total + support.bonus,
+    0,
+  );
+  const risks = assessFleetOperationalRisks(state).filter(
+    (risk) =>
+      risk.crewIds.length === 0 ||
+      risk.crewIds.some((crewId) => selected.has(crewId)),
+  );
+
+  return {
+    requestedCrewIds,
+    assignedCrewIds,
+    unavailableCrewIds,
+    domain,
+    available,
+    baseScore: available ? baseScore : 0,
+    relationshipModifier: available ? relationshipModifier : 0,
+    cargoModifier: available ? cargoModifier : 0,
+    totalScore: available
+      ? Math.max(0, baseScore + relationshipModifier + cargoModifier)
+      : 0,
+    relationships,
+    cargoSupports,
+    risks,
+  };
+}
+
+export type FleetOperationalReport = {
+  cargo: CargoLoadReport;
+  provisions: ProvisionReport;
+  relationships: ActiveCrewRelationshipEffect[];
+  supports: CrewCargoSupport[];
+  risks: FleetOperationalRisk[];
+};
+
+export function buildFleetOperationalReport(
+  state: OperationalFleetState,
+): FleetOperationalReport {
+  return {
+    cargo: cargoLoadReport(state),
+    provisions: provisionReport(state),
+    relationships: activeCrewRelationshipEffects(state),
+    supports: activeCrewCargoSupports(state),
+    risks: assessFleetOperationalRisks(state),
+  };
 }
 
 export function applyFleetEffects(

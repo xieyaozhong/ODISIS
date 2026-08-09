@@ -98,6 +98,22 @@ const MILESTONES: Array<ChronicleLine & { when: (state: VoyageChronicleState) =>
     when: (state) => Boolean(state.flags.loversCharter && state.flags.romanceShieldTriggered),
   },
   {
+    title: "火塘的飢餓規約",
+    text: "你燒掉特洛伊火種，讓巨人的力量先服從能被眾人見證的配給與守夜規則。",
+    when: (state) =>
+      Boolean(state.flags.circeGiantPact && state.flags.giantHearth && !state.flags.giantBound),
+  },
+  {
+    title: "航圖焚成禁食規約",
+    text: "你把冥海航圖燒成公開的禁食條文；巨人的飢餓不再是祕密，也不再能被任何人單獨原諒。",
+    when: (state) => Boolean(state.flags.giantHearth && state.flags.giantBound),
+  },
+  {
+    title: "真名交給全船",
+    text: "你沒有把辨認彼此的權力留給神或少數人；甲板學會在恐懼升起時，先共同說出名字。",
+    when: (state) => Boolean(state.flags.identityCovenant || state.flags.faceCouncil),
+  },
+  {
     title: "甲板上的情愫",
     text: "有人沒有把彼此留在傳說之外；他們在終局前選擇了共同的未來。",
     when: (state) => Boolean(state.flags.romanceWitnessed),
