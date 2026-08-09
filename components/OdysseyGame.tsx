@@ -56,6 +56,7 @@ import {
   type VoyageStats,
 } from "./choice-flow";
 import { buildVoyageChronicle } from "./voyage-chronicle";
+import { StatHud } from "./StatHud";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -217,6 +218,8 @@ const ROMANCE_PAIRS = [
       e3: "沒有船長的返航由他們輪流主持：一人提出異議，一人確保異議不被歷史刪去。",
       e4: "兩只綁在一起的油布書箱漂到同一片岸；獲救後，他們再沒有分開保管真相。",
       e5: "新議會替他們留下相鄰兩席，後來人分不清哪些法條是辯論，哪些其實是情書。",
+      e6: "他們共同保管沒有神席的會議紀錄：一人提出異議，一人確保異議被逐字寫下，連彼此的情書也不例外。",
+      e7: "他們輪流替第十三艘船記錄表決，總在最後留白給尚未抵達的人；愛沒有替他們取消異議，反而讓異議更溫柔。",
     },
   },
   {
@@ -231,6 +234,8 @@ const ROMANCE_PAIRS = [
       e3: "卡珊德拉看見每一場風暴，伊安瑟則讓她不必獨自承受；她們一起帶造筏隊離島。",
       e4: "預言與白蓮苦鹽把她們帶到同一塊浮木，之後每一間沉船者醫舍都有兩張床。",
       e5: "她們把預兆列入公共醫療：先見者可以被相信，病人也不再因身分決定誰先獲救。",
+      e6: "一人把最壞的未來說給眾人聽，一人替最先受傷的人留床位；她們讓公議的勇敢從承認脆弱開始。",
+      e7: "第十三艘船的醫艙總有兩盞燈：一盞照著已知的傷口，一盞照著尚未發生的風暴；她們一起守到靠岸。",
     },
   },
   {
@@ -245,6 +250,8 @@ const ROMANCE_PAIRS = [
       e3: "一段咒誓和聲撕開卡呂普索的霧，她們替凡人指出離島航線後回到自己的潮塔。",
       e4: "瑟西化鳥、利姬亞化浪，在同一塊銘名桅木旁重逢，替未歸者唱到風暴止息。",
       e5: "兩人共同主持公共潮歌塔，魔法與歌聲都必須服務靠岸者，而不再服務孤獨。",
+      e6: "她們把咒語與潮歌都交給公開聽證：沒有任何聲音能再替人下令，只有每個人都能聽見的回聲。",
+      e7: "四盞燈之外，她們在第十三艘船的夜裡合唱；歌不再誘惑誰留下，只替每個人標示可自由離開的潮口。",
     },
   },
   {
@@ -259,6 +266,8 @@ const ROMANCE_PAIRS = [
       e3: "一人讀星、一人讀浪，沒有船長的黑船仍在多年後回到伊薩卡，也把他們一起帶回。",
       e4: "兩人抱住同一截斷舵漂過浪牆；獲救後，他們再也不准任何夜哨只留一名舵手。",
       e5: "雙舵成為新航海法：重要航線必須由兩人共同決定，而他們自願承包了每一趟遠航。",
+      e6: "他們把雙舵的默契寫進新航法：任何決定方向的人，都要有能平等說出『轉向』的同行者。",
+      e7: "在第十三艘船上，一人讀星、一人讀浪；他們從不把共同掌舵誤認為替別人決定航向。",
     },
   },
   {
@@ -273,6 +282,8 @@ const ROMANCE_PAIRS = [
       e3: "他們把父輩留下的名字刻在不同船首，並肩尋找一條不必等待英雄回來的人生。",
       e4: "兩面年輕的帆在風暴後先後被找到；他們用餘生證明兩座島的故事不必由父親代寫。",
       e5: "兩人建立兩島青年航線，不接受安排好的盟約；每一次靠岸或離開，都由彼此重新選擇。",
+      e6: "他們在議事廳外替年輕人保留一張空桌，讓任何人都能先說自己的未來，而不是先聽父輩替他安排。",
+      e7: "他們不把第十三艘船稱作婚盟或王室航線；每一次重逢與分航，都仍是兩個人重新選擇的答案。",
     },
   },
 ] as const satisfies readonly RomancePair[];
@@ -4815,8 +4826,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [hydrated, setHydrated] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
+  const [compactLayout, setCompactLayout] = useState(false);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const manifestTriggerRef = useRef<HTMLButtonElement>(null);
+  const manifestCloseRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
@@ -4868,13 +4882,36 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   }, [hydrated, state]);
 
   useEffect(() => {
-    if (state.started) headingRef.current?.focus();
+    if (state.started) headingRef.current?.focus({ preventScroll: true });
   }, [
     state.pendingConsequence,
     state.pendingRecruitment,
     state.sceneId,
     state.started,
   ]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 720px)");
+    const syncCompactLayout = () => {
+      setCompactLayout(query.matches);
+      if (!query.matches) setManifestOpen(false);
+    };
+    syncCompactLayout();
+    query.addEventListener("change", syncCompactLayout);
+    return () => query.removeEventListener("change", syncCompactLayout);
+  }, []);
+
+  useEffect(() => {
+    if (!compactLayout || !manifestOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setManifestOpen(false);
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.requestAnimationFrame(() => manifestCloseRef.current?.focus({ preventScroll: true }));
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [compactLayout, manifestOpen]);
 
   const scene = SCENES[state.sceneId];
   const body =
@@ -4904,16 +4941,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     (itemId) => (state.cargo[itemId] ?? 0) > 0,
   );
   const cargoSlots = occupiedCargoSlots(state);
-  const endingId = scene.ending ? state.sceneId : null;
-  const epilogueEndingId =
-    endingId && ["e1", "e2", "e3", "e4", "e5"].includes(endingId)
-      ? (endingId as EndingId)
-      : null;
-  const survivorEpilogues = epilogueEndingId
-    ? buildSurvivorEpilogues(state, epilogueEndingId)
+  const endingId = scene.ending ? (state.sceneId as EndingId) : null;
+  const survivorEpilogues = endingId
+    ? buildSurvivorEpilogues(state, endingId)
     : [];
-  const romanceEpilogues = epilogueEndingId
-    ? buildRomanceEpilogues(state, epilogueEndingId)
+  const romanceEpilogues = endingId
+    ? buildRomanceEpilogues(state, endingId)
     : [];
   const voyageChronicle = endingId ? buildVoyageChronicle(state) : null;
   const activeTriggerId =
@@ -4944,6 +4977,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setManifestOpen(false);
     setSelectedDismissals([]);
     setState(createInitialState());
+  }
+
+  function requestRestartVoyage() {
+    if (!window.confirm("要放棄目前航程並重新啟航嗎？現有選擇、船員與航海紀錄會被清除。")) {
+      return;
+    }
+    restartVoyage();
+  }
+
+  function toggleManifest() {
+    if (manifestOpen) {
+      setManifestOpen(false);
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+      return;
+    }
+    setManifestOpen(true);
+  }
+
+  function closeManifest() {
+    setManifestOpen(false);
+    if (compactLayout) {
+      window.requestAnimationFrame(() => manifestTriggerRef.current?.focus({ preventScroll: true }));
+    }
   }
 
   function choose(choice: StandardChoice) {
@@ -5023,29 +5079,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const rootStyle = {
     "--progress": progress + "%",
   } as CSSProperties;
-  const revealsStatDeltas = hasItem(state, "moiraDial");
-
-  function renderChoiceDelta(choice: StandardChoice) {
-    if (!revealsStatDeltas) return null;
-    const delta = resolveOutcome(choice, state).delta ?? {};
-    const entries = (Object.keys(STAT_META) as StatKey[])
-      .map((stat) => ({ stat, amount: delta[stat] ?? 0 }))
-      .filter(({ amount }) => amount !== 0);
-    return (
-      <span className="choice-delta-preview" aria-label="三衡盤預示的直接數值變化">
-        <em>三衡盤</em>
-        {entries.length === 0 ? (
-          <i data-direction="flat">三值不變</i>
-        ) : (
-          entries.map(({ stat, amount }) => (
-            <i data-direction={amount > 0 ? "up" : "down"} key={stat}>
-              {STAT_META[stat].short}{amount > 0 ? "+" : ""}{amount}
-            </i>
-          ))
-        )}
-      </span>
-    );
-  }
 
   return (
     <main className="odyssey" style={rootStyle}>
@@ -5097,12 +5130,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           </footer>
         </section>
       ) : (
-        <section className="voyage" aria-label="奧德賽互動冒險">
+        <section className="voyage" id="voyage-top" aria-label="奧德賽互動冒險">
           <header className="voyage__header">
-            <button className="wordmark wordmark--button" type="button" onClick={restartVoyage}>
+            <a className="wordmark" href="#voyage-top" aria-label="回到航程頂端">
               <span className="wordmark__mark">O</span>
               <span>Odysseus</span>
-            </button>
+            </a>
             <div className="voyage__chapter">
               <span>{scene.chapter}</span>
               <span className="voyage__progress" aria-label={"航程進度 " + progress + "%"}>
@@ -5116,20 +5149,24 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 type="button"
                 aria-controls="ship-manifest"
                 aria-expanded={manifestOpen}
-                onClick={() => setManifestOpen((open) => !open)}
+                onClick={toggleManifest}
+                ref={manifestTriggerRef}
               >
                 船位 {crewBerths}/{CREW_CAPACITY} · 貨艙 {cargoSlots}/{CARGO_CAPACITY}
               </button>
-              <button className="text-button" type="button" onClick={restartVoyage}>
+              <button className="text-button" type="button" onClick={requestRestartVoyage}>
                 重新啟航
               </button>
             </div>
           </header>
+          <StatHud />
 
           <aside
             className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
             id="ship-manifest"
             aria-label="黑帆號船舶介面"
+            aria-hidden={compactLayout && !manifestOpen ? true : undefined}
+            inert={compactLayout && !manifestOpen ? true : undefined}
           >
             <header className="manifest__header">
               <div>
@@ -5140,7 +5177,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 className="manifest-close"
                 type="button"
                 aria-label="關閉船況"
-                onClick={() => setManifestOpen(false)}
+                onClick={closeManifest}
+                ref={manifestCloseRef}
               >
                 ×
               </button>
@@ -5300,7 +5338,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             className={"manifest-scrim" + (manifestOpen ? " is-open" : "")}
             type="button"
             aria-label="關閉船況"
-            onClick={() => setManifestOpen(false)}
+            onClick={closeManifest}
           />
 
           <article
@@ -5725,6 +5763,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                         <span>REPLAY COURSE</span>
                         <strong>{voyageChronicle.replayHint.title}</strong>
                         <p>{voyageChronicle.replayHint.text}</p>
+                        <button type="button" onClick={requestRestartVoyage}>
+                          依這條航線再啟航 <span aria-hidden="true">↻</span>
+                        </button>
                       </aside>
                     )}
                   </section>
@@ -5757,7 +5798,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   )}
                 </section>
                 <div className="ending-buttons">
-                  <button className="primary-cta primary-cta--small" type="button" onClick={restartVoyage}>
+                  <button className="primary-cta primary-cta--small" type="button" onClick={requestRestartVoyage}>
                     再走一次歸途 <span aria-hidden="true">↻</span>
                   </button>
                   <button className="secondary-cta" type="button" onClick={shareEnding}>
@@ -5807,7 +5848,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="conflict-choice__copy">
                                   <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
                                   <small>{locked ? side.requirement : side.detail}</small>
-                                  {!locked && renderChoiceDelta(side)}
                                 </span>
                                 <span className="conflict-choice__mark" aria-hidden="true">
                                   {(index + 1).toString().padStart(2, "0")}{sideIndex === 0 ? "L" : "R"}
@@ -5856,7 +5896,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                                 <span className="dispatch-choice__copy">
                                   <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
                                   <small>{locked ? option.requirement : option.detail}</small>
-                                  {!locked && renderChoiceDelta(option)}
                                 </span>
                                 <span className="dispatch-choice__mark" aria-hidden="true">
                                   {(optionIndex + 1).toString().padStart(2, "0")}
@@ -5894,7 +5933,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                         {choice.tag && <em className="choice__tag">{choice.tag}</em>}
                         <strong>{choice.label}</strong>
                         <small>{locked ? choice.requirement : choice.detail}</small>
-                        {!locked && renderChoiceDelta(choice)}
                       </span>
                       <span className="choice__arrow" aria-hidden="true">{locked ? "鎖" : "→"}</span>
                     </button>

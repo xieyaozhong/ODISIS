@@ -266,7 +266,7 @@ test("registers four new recruitable crew with berth, relationship, and ending d
       true,
     );
 
-    const endings = ["e1", "e2", "e3", "e4", "e5"].map((endingId) => {
+    const endings = ["e1", "e2", "e3", "e4", "e5", "e6", "e7"].map((endingId) => {
       const epilogue = buildSurvivorEpilogues(fleet, endingId).find(
         (entry) => entry.crewId === crewId,
       );
@@ -275,7 +275,7 @@ test("registers four new recruitable crew with berth, relationship, and ending d
       assert.ok(epilogue.text.length > 30);
       return epilogue.text;
     });
-    assert.equal(new Set(endings).size, 5);
+    assert.equal(new Set(endings).size, 7);
   }
 
   assert.equal(MORTAL_CREW_IDS.includes("mentes"), false);
@@ -373,7 +373,7 @@ test("recruits Eidothea and gives her an individualized fate in every ending", (
   assert.equal(hasCrew(joined, "eidothea"), true);
   assert.match(joined.events[0].text, /伊多忒亞/);
 
-  const texts = ["e1", "e2", "e3", "e4", "e5"].map((endingId) => {
+  const texts = ["e1", "e2", "e3", "e4", "e5", "e6", "e7"].map((endingId) => {
     const epilogue = buildSurvivorEpilogues(joined, endingId).find(
       (entry) => entry.crewId === "eidothea",
     );
@@ -383,7 +383,18 @@ test("recruits Eidothea and gives her an individualized fate in every ending", (
     return epilogue.text;
   });
 
-  assert.equal(new Set(texts).size, 5);
+  assert.equal(new Set(texts).size, 7);
+});
+
+test("gives every living crew member an ending-specific e6 and e7 epilogue", () => {
+  const fleet = createFleetWithAboard(Object.keys(CREW_CATALOG));
+
+  for (const endingId of ["e6", "e7"]) {
+    const epilogues = buildSurvivorEpilogues(fleet, endingId);
+    assert.equal(epilogues.length, Object.keys(CREW_CATALOG).length);
+    assert.equal(epilogues.every((epilogue) => epilogue.text.length > 30), true);
+    assert.equal(new Set(epilogues.map((epilogue) => epilogue.text)).size, epilogues.length);
+  }
 });
 
 test("records concrete hazard causes and exposes branch cargo", () => {

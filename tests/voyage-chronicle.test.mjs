@@ -71,3 +71,20 @@ test("chronicle omits untouched sections and never suggests a completed route", 
   assert.deepEqual(chronicle.relics.map((relic) => relic.name), ["特洛伊火種"]);
   assert.equal(chronicle.replayHint?.title, "未走航線：阿格門農的獅旗");
 });
+
+test("chronicle records the key promises behind both hidden endings", () => {
+  const chronicle = buildVoyageChronicle(createState({
+    flags: {
+      publicOdyssey: true,
+      moiraDialAttuned: true,
+      greyCouncil: true,
+      loversCharter: true,
+      romanceShieldTriggered: true,
+    },
+  }));
+
+  assert.deepEqual(
+    chronicle.milestones.map((milestone) => milestone.title),
+    ["把帳說給眾人聽", "預言交還凡人", "四盞燈的公約"],
+  );
+});

@@ -77,7 +77,7 @@ const STEPS = [
   {
     eyebrow: "CHOICE · 選擇",
     title: "你會看見變化，不會看見全部代價",
-    body: "選項會提示可能改變的方向，但隱藏旗標、人物反應與後續支線仍要由故事揭曉。沒有唯一正解，只有你願意承擔的結果。",
+    body: "選項會說明你正在承擔的理由，數值、隱藏旗標、人物反應與後續支線則會在選擇後由故事揭曉。沒有唯一正解，只有你願意承擔的結果。",
   },
   {
     eyebrow: "SHIP · 船況",
@@ -270,6 +270,8 @@ export function OnboardingGuide() {
   const [step, setStep] = useState(0);
   const [toast, setToast] = useState<ContextToast | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const guideOpenerRef = useRef<HTMLElement | null>(null);
   const guideOpenedRef = useRef(false);
 
   useEffect(() => {
@@ -337,19 +339,54 @@ export function OnboardingGuide() {
   useEffect(() => {
     if (!guideOpen) return;
     const originalOverflow = document.body.style.overflow;
+    const voyage = document.querySelector("main.odyssey");
+    const fallbackFocusTarget = helpButtonRef.current;
+    if (document.activeElement instanceof HTMLElement) {
+      guideOpenerRef.current = document.activeElement;
+    }
     document.body.style.overflow = "hidden";
+    voyage?.setAttribute("inert", "");
     window.setTimeout(() => dialogRef.current?.focus(), 0);
 
-    const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      window.localStorage.setItem(GUIDE_KEY, "skipped");
-      setGuideOpen(false);
+    const keepFocusInDialog = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        window.localStorage.setItem(GUIDE_KEY, "skipped");
+        setGuideOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => !element.hasAttribute("inert"));
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) {
+        event.preventDefault();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", closeWithEscape);
+    window.addEventListener("keydown", keepFocusInDialog);
 
     return () => {
       document.body.style.overflow = originalOverflow;
-      window.removeEventListener("keydown", closeWithEscape);
+      voyage?.removeAttribute("inert");
+      window.removeEventListener("keydown", keepFocusInDialog);
+      const returnFocus = guideOpenerRef.current?.isConnected
+        ? guideOpenerRef.current
+        : fallbackFocusTarget;
+      window.setTimeout(() => returnFocus?.focus({ preventScroll: true }), 0);
     };
   }, [guideOpen]);
 
@@ -359,6 +396,9 @@ export function OnboardingGuide() {
   }
 
   function replayGuide() {
+    if (document.activeElement instanceof HTMLElement) {
+      guideOpenerRef.current = document.activeElement;
+    }
     setToast(null);
     setStep(0);
     setGuideOpen(true);
@@ -376,6 +416,7 @@ export function OnboardingGuide() {
         onClick={replayGuide}
         aria-label="重新觀看航海教學"
         title="重新觀看航海教學"
+        ref={helpButtonRef}
       >
         <span aria-hidden="true">?</span>
         <small>航海教學</small>

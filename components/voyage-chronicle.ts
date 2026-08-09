@@ -85,7 +85,17 @@ const MILESTONES: Array<ChronicleLine & { when: (state: VoyageChronicleState) =>
   {
     title: "把帳說給眾人聽",
     text: "你沒有讓英雄故事遮住船員的代價，宮殿與港口都聽見了這趟航程的全貌。",
-    when: (state) => Boolean(state.flags.publicAccounts),
+    when: (state) => Boolean(state.flags.publicAccounts || state.flags.publicOdyssey),
+  },
+  {
+    title: "預言交還凡人",
+    text: "三衡盤不再替任何人決定命運；你讓預言被公開、被質疑，也被願意承擔的人共同改寫。",
+    when: (state) => Boolean(state.flags.moiraDialAttuned && state.flags.greyCouncil),
+  },
+  {
+    title: "四盞燈的公約",
+    text: "相愛者的拒絕權被寫進船規。人心抵達極值時，關係沒有成為枷鎖，反而保住了選擇。",
+    when: (state) => Boolean(state.flags.loversCharter && state.flags.romanceShieldTriggered),
   },
   {
     title: "甲板上的情愫",
@@ -144,8 +154,7 @@ export function buildVoyageChronicle(state: VoyageChronicleState): VoyageChronic
       text: route.text,
     })),
     milestones: MILESTONES.filter((milestone) => milestone.when(state))
-      .map((milestone) => ({ title: milestone.title, text: milestone.text }))
-      .slice(0, 3),
+      .map((milestone) => ({ title: milestone.title, text: milestone.text })),
     relics,
     replayHint:
       REPLAY_HINTS.find((hint) => !state.flags[hint.flag]) ?? null,

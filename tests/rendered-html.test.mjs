@@ -19,13 +19,15 @@ const EVENT_ART_FILES = [
 ];
 
 test("exports a complete Odyssey game shell", async () => {
-  const [html, component, layout, packageJson, styles, fleetEngine, socialCard] = await Promise.all([
+  const [html, component, layout, packageJson, styles, fleetEngine, statHud, onboarding, socialCard] = await Promise.all([
     readFile(new URL("dist/client/index.html", root), "utf8"),
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
     readFile(new URL("app/layout.tsx", root), "utf8"),
     readFile(new URL("package.json", root), "utf8"),
     readFile(new URL("app/globals.css", root), "utf8"),
     readFile(new URL("components/fleet-engine.ts", root), "utf8"),
+    readFile(new URL("components/StatHud.tsx", root), "utf8"),
+    readFile(new URL("components/OnboardingGuide.tsx", root), "utf8"),
     stat(new URL("public/og-v6.png", root)),
   ]);
 
@@ -55,6 +57,11 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /航程總結/);
   assert.match(component, /REPLAY COURSE/);
   assert.match(styles, /voyage-chronicle/);
+  assert.match(fleetEngine, /"e6" \| "e7"/);
+  assert.match(component, /<StatHud \/>/);
+  assert.match(component, /window\.confirm\("要放棄目前航程/);
+  assert.match(statHud, /event\?\.extreme/);
+  assert.match(onboarding, /setAttribute\("inert", ""\)/);
   assert.match(fleetEngine, /polyphemus/);
   assert.match(fleetEngine, /circe/);
   assert.match(fleetEngine, /cassandra/);
@@ -70,8 +77,8 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(fleetEngine, /polyphemus: 3/);
   assert.match(fleetEngine, /CREW_RELATIONSHIPS/);
   assert.match(fleetEngine, /CARGO_CAPACITY = 8/);
-  assert.doesNotMatch(component, /describeDelta|choice__deltas|aria-label="數值影響"/);
-  assert.doesNotMatch(styles, /choice__deltas/);
+  assert.doesNotMatch(component, /describeDelta|choice__deltas|choice-delta-preview|aria-label="數值影響"/);
+  assert.doesNotMatch(styles, /choice__deltas|choice-delta-preview/);
   assert.doesNotMatch(component, /Christopher Nolan|Matt Damon|Universal|IMAX/);
   assert.doesNotMatch(layout, /codex-preview|Starter Project/);
   assert.match(layout, /og-v6\.png/);
@@ -647,5 +654,7 @@ test("includes the oracle item, lovers charter, and two hidden endings", async (
   assert.match(source, /四盞不肯熄滅的燈/);
   assert.match(source, /凡人的星圖/);
   assert.match(source, /第十三艘船/);
-  assert.match(source, /choice-delta-preview/);
+  assert.match(source, /const survivorEpilogues = endingId/);
+  assert.match(source, /const romanceEpilogues = endingId/);
+  assert.doesNotMatch(source, /choice-delta-preview/);
 });
