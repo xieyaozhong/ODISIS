@@ -342,6 +342,63 @@ h1:focus-visible {
   color: var(--paper);
 }
 
+.brand-row__tools {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.sound-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid rgba(225, 182, 117, 0.3);
+  background: rgba(7, 10, 13, 0.42);
+  color: rgba(238, 232, 219, 0.72);
+  cursor: pointer;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.sound-toggle:hover {
+  border-color: var(--bronze-bright);
+  color: var(--paper);
+}
+
+.sound-toggle svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: var(--bronze-bright);
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+
+.sound-toggle[aria-pressed="false"] svg {
+  stroke: rgba(238, 232, 219, 0.45);
+}
+
+.sound-toggle__string {
+  stroke-width: 1;
+  transform-origin: 6px 12px;
+}
+
+.sound-toggle[aria-pressed="true"]:active .sound-toggle__string {
+  animation: string-quiver 260ms ease-out;
+}
+
+@keyframes string-quiver {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(1.2px); }
+  50% { transform: translateX(-0.9px); }
+  75% { transform: translateX(0.5px); }
+}
+
 .voyage__tools {
   display: flex;
   align-items: center;
@@ -2706,6 +2763,20 @@ h1:focus-visible {
 
   .voyage__tools .text-button {
     display: none;
+  }
+
+  .sound-toggle {
+    width: 34px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sound-toggle span {
+    display: none;
+  }
+
+  .brand-row__tools {
+    gap: 12px;
   }
 
   .ship-manifest {

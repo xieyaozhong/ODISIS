@@ -647,3 +647,22 @@ test("includes the oracle item, lovers charter, and two hidden endings", async (
   assert.match(source, /第十三艘船/);
   assert.match(source, /choice-delta-preview/);
 });
+
+test("plays the original score and a bowstring release on every choice", async () => {
+  const [component, engine] = await Promise.all([
+    readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("components/sound-engine.ts", root), "utf8"),
+  ]);
+
+  const chooseBody = component.slice(
+    component.indexOf("function choose(choice: StandardChoice)"),
+    component.indexOf("function continueVoyage()"),
+  );
+  assert.match(chooseBody, /playBowRelease\(\)/);
+  assert.match(component, /setMusicActive\(state\.started\)/);
+  assert.match(component, /odisis-sound-v1/);
+  assert.match(component, /aria-pressed=\{on\}/);
+  assert.match(engine, /export function playBowRelease/);
+  assert.match(engine, /visibilitychange/);
+  assert.doesNotMatch(engine, /\.mp3|\.ogg|\.wav/, "score is synthesised, no audio files");
+});

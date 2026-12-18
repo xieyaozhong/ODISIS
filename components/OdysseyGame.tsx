@@ -56,6 +56,14 @@ import {
   type VoyageStats,
 } from "./choice-flow";
 import { StatHud } from "./StatHud";
+import {
+  playBowRelease,
+  setMusicActive,
+  setMusicIntensity,
+  setSoundEnabled,
+  unlockSound,
+} from "./sound-engine";
+import { intensityForStats } from "./sound-synth.ts";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -182,6 +190,35 @@ type Scene = {
 
 const STORAGE_KEY = "odisis-voyage-v6";
 const VOYAGE_SAVED_EVENT = "odisis:voyage-saved";
+const SOUND_KEY = "odisis-sound-v1";
+const SOUND_UNLOCK_EVENTS = ["pointerup", "touchend", "click", "keydown"] as const;
+
+function SoundToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      className="sound-toggle"
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? "關閉配樂與弦響" : "開啟配樂與弦響"}
+      title={on ? "關閉配樂與弦響" : "開啟配樂與弦響"}
+      onClick={onToggle}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M6 3c5.5 4 5.5 14 0 18" />
+        <path d="M6 3v18" className="sound-toggle__string" />
+        {on ? (
+          <>
+            <path d="M14.5 9.2c1.1 1.6 1.1 4 0 5.6" />
+            <path d="M17.6 6.8c2.3 3 2.3 7.4 0 10.4" />
+          </>
+        ) : (
+          <path d="m14 9 6 6m0-6-6 6" />
+        )}
+      </svg>
+      <span>{on ? "聲音 開" : "聲音 關"}</span>
+    </button>
+  );
+}
 const V5_STORAGE_KEY = "odisis-voyage-v5";
 const V4_STORAGE_KEY = "odisis-voyage-v4";
 const V3_STORAGE_KEY = "odisis-voyage-v3";
@@ -4879,6 +4916,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
+  const [soundOn, setSoundOn] = useState(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -4915,6 +4953,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           // Keep the older save when the browser cannot persist the upgrade.
         }
       }
+      try {
+        if (window.localStorage.getItem(SOUND_KEY) === "off") setSoundOn(false);
+      } catch {
+        // Sound stays on when the preference cannot be read.
+      }
       setHydrated(true);
     }, 0);
 
@@ -4940,6 +4983,29 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     state.sceneId,
     state.started,
   ]);
+
+  useEffect(() => {
+    setSoundEnabled(soundOn);
+    if (!soundOn) return;
+    // Browsers only start audio from a user gesture; any tap or key will do.
+    const unlock = () => unlockSound();
+    SOUND_UNLOCK_EVENTS.forEach((type) =>
+      window.addEventListener(type, unlock, { capture: true, passive: true }),
+    );
+    return () =>
+      SOUND_UNLOCK_EVENTS.forEach((type) =>
+        window.removeEventListener(type, unlock, { capture: true }),
+      );
+  }, [soundOn]);
+
+  useEffect(() => {
+    setMusicActive(state.started);
+  }, [state.started]);
+
+  const sceneIsEnding = Boolean(SCENES[state.sceneId]?.ending);
+  useEffect(() => {
+    setMusicIntensity(sceneIsEnding ? 0 : intensityForStats(state.stats));
+  }, [sceneIsEnding, state.stats]);
 
   useEffect(() => {
     if (!state.started) return;
@@ -5026,8 +5092,21 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setState(createInitialState());
   }
 
+  function toggleSound() {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) unlockSound();
+    try {
+      window.localStorage.setItem(SOUND_KEY, next ? "on" : "off");
+    } catch {
+      // The toggle still works for this visit.
+    }
+  }
+
   function choose(choice: StandardChoice) {
     const expectedSceneId = state.sceneId;
+    playBowRelease();
     setManifestOpen(false);
     setState((current) => {
       if (current.sceneId !== expectedSceneId) return current;
@@ -5073,6 +5152,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   function confirmCrewTransfer() {
     if (!state.pendingRecruitment || !dismissalPreview) return;
     if (dismissalPreview.freedBerths < state.pendingRecruitment.requiredBerths) return;
+    playBowRelease();
     setState((current) =>
       resolvePendingRecruitment(current, selectedDismissals, SCENES[current.sceneId].title),
     );
@@ -5149,7 +5229,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               <span className="wordmark__mark">O</span>
               <span>Odysseus</span>
             </a>
-            <span className="edition">一段原創互動史詩</span>
+            <div className="brand-row__tools">
+              <span className="edition">一段原創互動史詩</span>
+              <SoundToggle on={soundOn} onToggle={toggleSound} />
+            </div>
           </header>
 
           <div className="landing__content" id="top">
@@ -5200,6 +5283,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               <span>{Math.min(scene.index, 23).toString().padStart(2, "0")} / 23</span>
             </div>
             <div className="voyage__tools">
+              <SoundToggle on={soundOn} onToggle={toggleSound} />
               <button
                 className="manifest-toggle"
                 type="button"
