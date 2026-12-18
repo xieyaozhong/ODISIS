@@ -62,6 +62,9 @@ import {
 import { StatHud } from "./StatHud";
 import {
   playBowRelease,
+  playChime,
+  playDanger,
+  playImpact,
   setMusicActive,
   setMusicIntensity,
   setMusicTheme,
@@ -88,10 +91,32 @@ import {
   withTrial,
 } from "./codex";
 import { registerServiceWorker, useInstallPrompt } from "./pwa";
+import { type Beat, buildCutscene, buildEnding, type Cutscene } from "./theatre/theatre-core.ts";
+
+function cutsceneCue(beat: Beat) {
+  switch (beat.fx) {
+    case "lightning":
+      playDanger();
+      break;
+    case "fall":
+      playImpact(0.55);
+      break;
+    case "shake":
+      playImpact(1);
+      break;
+    case "sigil":
+      playChime(2);
+      break;
+    case "shatter":
+      playImpact(0.35);
+      break;
+  }
+}
 
 const TrialOverlay = lazy(() =>
   import("./trials/TrialOverlay").then((module) => ({ default: module.TrialOverlay })),
 );
+const Theatre = lazy(() => import("./theatre/Theatre").then((module) => ({ default: module.Theatre })));
 const CodexDialog = lazy(() =>
   import("./CodexDialog").then((module) => ({ default: module.CodexDialog })),
 );
@@ -242,6 +267,7 @@ type Scene = {
 const STORAGE_KEY = "odisis-voyage-v6";
 const VOYAGE_SAVED_EVENT = "odisis:voyage-saved";
 const SOUND_KEY = "odisis-sound-v1";
+const THEATRE_KEY = "odisis-theatre-v1";
 const SOUND_UNLOCK_EVENTS = ["pointerup", "touchend", "click", "keydown"] as const;
 
 function SoundToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
@@ -4968,12 +4994,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [manifestOpen, setManifestOpen] = useState(false);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const [soundOn, setSoundOn] = useState(true);
+  const [theatreOn, setTheatreOn] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [replay, setReplay] = useState(0);
   const [activeTrial, setActiveTrial] = useState<{ id: TrialId; mode: "reward" | "practice" } | null>(null);
   const codexRaw = useSyncExternalStore(subscribeCodex, readCodexRaw, () => null);
   const codex = useMemo<Codex>(() => parseCodex(codexRaw), [codexRaw]);
   const [codexTab, setCodexTab] = useState<CodexTab | null>(null);
   const install = useInstallPrompt();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const artRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
@@ -5011,8 +5041,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       }
       try {
         if (window.localStorage.getItem(SOUND_KEY) === "off") setSoundOn(false);
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        setReducedMotion(reduce);
+        const theatre = window.localStorage.getItem(THEATRE_KEY);
+        if (theatre === "off" || (theatre === null && reduce)) setTheatreOn(false);
       } catch {
-        // Sound stays on when the preference cannot be read.
+        // Sound and animation stay on when the preference cannot be read.
       }
       setHydrated(true);
     }, 0);
@@ -5032,7 +5066,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   }, [hydrated, state]);
 
   useEffect(() => {
-    if (state.started) headingRef.current?.focus();
+    if (!state.started) return;
+    // Keep the scene's art (and its cutscene) in view; focus moves without scrolling.
+    headingRef.current?.focus({ preventScroll: true });
+    artRef.current?.scrollIntoView({ block: "nearest" });
   }, [
     state.pendingConsequence,
     state.pendingRecruitment,
@@ -5175,6 +5212,23 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       hidden: entry.chapter.startsWith("隱藏"),
     }));
   const endingArt = eventArtPaths(assetBase, "endings");
+  const pending = state.pendingConsequence;
+  const cutscene: Cutscene | null = useMemo(() => {
+    if (pending) {
+      const from = SCENES[pending.fromSceneId];
+      return buildCutscene({
+        sceneId: pending.fromSceneId,
+        artGroup: from?.art.file ?? "departure",
+        choiceLabel: pending.choiceLabel,
+        result: pending.result,
+        statChanges: pending.statChanges,
+        fleetEvents: pending.fleetEvents,
+        backlash: pending.statBacklashes.length > 0,
+      });
+    }
+    return SCENES[state.sceneId]?.ending ? buildEnding(state.sceneId) : null;
+  }, [pending, state.sceneId]);
+  const staging = Boolean(cutscene && theatreOn);
 
   function beginVoyage() {
     updateCodex((entry) => {
@@ -5222,6 +5276,17 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     if (next) unlockSound();
     try {
       window.localStorage.setItem(SOUND_KEY, next ? "on" : "off");
+    } catch {
+      // The toggle still works for this visit.
+    }
+  }
+
+  function toggleTheatre() {
+    const next = !theatreOn;
+    setTheatreOn(next);
+    if (next) setReplay((value) => value + 1);
+    try {
+      window.localStorage.setItem(THEATRE_KEY, next ? "on" : "off");
     } catch {
       // The toggle still works for this visit.
     }
@@ -5663,8 +5728,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </div>
             )}
 
-            <figure className="event-art">
+            <figure ref={artRef} className={"event-art" + (staging ? " is-staging" : "")}>
               <img
+                key={state.sceneId}
                 src={eventArt.src}
                 srcSet={eventArt.srcSet}
                 sizes={EVENT_ART_SIZES}
@@ -5674,12 +5740,42 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 alt=""
                 style={{ objectPosition: scene.art.focal }}
               />
+              {staging && cutscene ? (
+                <Suspense fallback={null}>
+                  <Theatre
+                    cutscene={cutscene}
+                    playKey={`${cutscene.key}:${replay}`}
+                    animate={!reducedMotion}
+                    onCue={cutsceneCue}
+                  />
+                </Suspense>
+              ) : null}
               <figcaption>
                 <span className="event-art__sigil" aria-hidden="true">
                   {scene.art.sigil}
                 </span>
                 <p>{scene.art.caption}</p>
               </figcaption>
+              <div className="theatre-tools">
+                {staging ? (
+                  <button
+                    type="button"
+                    className="theatre-tools__button"
+                    onClick={() => setReplay((value) => value + 1)}
+                    aria-label="重播演出"
+                  >
+                    ↻ 重播
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="theatre-tools__button"
+                  aria-pressed={theatreOn}
+                  onClick={toggleTheatre}
+                >
+                  演出：{theatreOn ? "開" : "關"}
+                </button>
+              </div>
             </figure>
 
             {state.pendingConsequence ? (

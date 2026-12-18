@@ -1728,6 +1728,86 @@ h1:focus-visible {
   transform: scale(1.012);
 }
 
+.event-art img {
+  animation: art-enter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes art-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.07);
+    filter: saturate(0.78) contrast(1.08) brightness(0.86) blur(6px);
+  }
+}
+
+.event-art {
+  transition: height 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.event-art.is-staging {
+  height: clamp(220px, 34vh, 330px);
+}
+
+.event-art.is-staging::before {
+  background: linear-gradient(180deg, transparent 70%, rgba(5, 9, 12, 0.35));
+}
+
+.event-art.is-staging figcaption {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theatre-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: theatre-in 500ms ease both;
+}
+
+@keyframes theatre-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.event-art.is-staging img {
+  visibility: hidden;
+}
+
+.theatre-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+}
+
+.theatre-tools__button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(225, 182, 117, 0.35);
+  background: rgba(5, 8, 10, 0.62);
+  color: rgba(238, 232, 219, 0.82);
+  cursor: pointer;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  backdrop-filter: blur(6px);
+}
+
+.theatre-tools__button:hover {
+  border-color: var(--bronze-bright);
+  color: var(--paper);
+}
+
+.theatre-tools__button[aria-pressed="false"] {
+  color: rgba(238, 232, 219, 0.5);
+}
+
 .event-art figcaption {
   position: absolute;
   right: 0;
@@ -3134,6 +3214,10 @@ h1:focus-visible {
   .event-art {
     height: clamp(154px, 43vw, 184px);
     margin: 14px 20px 0;
+  }
+
+  .event-art.is-staging {
+    height: clamp(196px, 56vw, 250px);
   }
 
   .event-art::after {

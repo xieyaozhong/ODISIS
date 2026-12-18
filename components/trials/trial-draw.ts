@@ -12,78 +12,24 @@ import {
   type StraitTrial,
   type TrialGame,
 } from "./trial-core.ts";
-
-const INK = "#050708";
-const SILHOUETTE = "#080b0d";
-const MID = "#141b20";
-const FAR = "#1d262d";
-const BRONZE = "#e1b675";
-const BRONZE_DIM = "rgba(225, 182, 117, 0.45)";
-const PAPER = "#eee8db";
-const DANGER = "#d0604a";
-const SEA = "#0c1f29";
-
-type Ctx = CanvasRenderingContext2D;
-
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** A torn-paper band: wavy top edge filled down to `bottom`. */
-function paperBand(ctx: Ctx, width: number, y: number, bottom: number, amplitude: number, seed: number, fill: string, offset = 0) {
-  const random = seeded(seed);
-  const points: Array<[number, number]> = [];
-  const step = 36;
-  for (let x = -step; x <= width + step * 2; x += step) {
-    points.push([x - (offset % step), y + (random() - 0.5) * amplitude * 2]);
-  }
-  ctx.beginPath();
-  ctx.moveTo(points[0][0], bottom);
-  ctx.lineTo(points[0][0], points[0][1]);
-  for (let index = 1; index < points.length; index += 1) {
-    const [x, py] = points[index];
-    const [px, ppy] = points[index - 1];
-    ctx.quadraticCurveTo(px + step / 2, (ppy + py) / 2 + (random() - 0.5) * amplitude, x, py);
-  }
-  ctx.lineTo(points[points.length - 1][0], bottom);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function glow(ctx: Ctx, x: number, y: number, radius: number, color: string, alpha: number) {
-  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = gradient;
-  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
-
-function backdrop(ctx: Ctx, width: number, height: number, top: string, bottom: string) {
-  const gradient = ctx.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, top);
-  gradient.addColorStop(1, bottom);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
-}
-
-function vignette(ctx: Ctx, width: number, height: number) {
-  const gradient = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.75);
-  gradient.addColorStop(0, "rgba(0,0,0,0)");
-  gradient.addColorStop(1, "rgba(0,0,0,0.6)");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
-}
+import {
+  backdrop,
+  BRONZE,
+  BRONZE_DIM,
+  type Ctx,
+  DANGER,
+  FAR,
+  figure,
+  glow,
+  INK,
+  MID,
+  PAPER,
+  paperBand,
+  SEA,
+  seeded,
+  SILHOUETTE,
+  vignette,
+} from "../paper-draw.ts";
 
 function banner(ctx: Ctx, width: number, y: number, text: string) {
   if (!text) return;
@@ -100,39 +46,6 @@ function banner(ctx: Ctx, width: number, y: number, text: string) {
   ctx.strokeRect(width / 2 - metrics.width / 2 - padding + 0.5, y - 23.5, metrics.width + padding * 2 - 1, 47);
   ctx.fillStyle = PAPER;
   ctx.fillText(text, width / 2, y + 1);
-  ctx.restore();
-}
-
-/** A standing figure, facing right (dir 1) or left (-1). */
-function figure(ctx: Ctx, x: number, ground: number, scale: number, dir: 1 | -1, fill: string, walk = 0) {
-  ctx.save();
-  ctx.translate(x, ground);
-  ctx.scale(scale * dir, scale);
-  ctx.fillStyle = fill;
-  const stride = Math.sin(walk) * 7;
-  // legs
-  ctx.beginPath();
-  ctx.moveTo(-6, -36);
-  ctx.lineTo(-8 - stride, 0);
-  ctx.lineTo(-3 - stride, 0);
-  ctx.lineTo(0, -30);
-  ctx.lineTo(3 + stride, 0);
-  ctx.lineTo(8 + stride, 0);
-  ctx.lineTo(6, -36);
-  ctx.closePath();
-  ctx.fill();
-  // tunic and torso
-  ctx.beginPath();
-  ctx.moveTo(-10, -34);
-  ctx.lineTo(-8, -64);
-  ctx.quadraticCurveTo(0, -70, 8, -64);
-  ctx.lineTo(11, -34);
-  ctx.closePath();
-  ctx.fill();
-  // head
-  ctx.beginPath();
-  ctx.arc(1, -75, 7.5, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 

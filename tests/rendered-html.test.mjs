@@ -273,7 +273,7 @@ test("assigns unique, readable event art metadata to all 68 scenes", async () =>
     assert.ok(asset.size < 400_000, "event art should stay web-sized");
   });
 
-  assert.match(component, /className="event-art"/);
+  assert.match(component, /className=\{"event-art" \+ /);
   assert.match(component, /eventArtPaths\(assetBase, scene\.art\.file\)/);
   assert.match(component, /"\/images\/events\/" \+ file/);
   assert.match(component, /srcSet=\{eventArt\.srcSet\}/);
