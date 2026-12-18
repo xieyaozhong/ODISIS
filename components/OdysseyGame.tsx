@@ -4,9 +4,13 @@
 
 import {
   type CSSProperties,
+  lazy,
+  Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   activeRelationshipsForCrew,
@@ -60,10 +64,57 @@ import {
   playBowRelease,
   setMusicActive,
   setMusicIntensity,
+  setMusicTheme,
   setSoundEnabled,
   unlockSound,
 } from "./sound-engine";
-import { intensityForStats } from "./sound-synth.ts";
+import { intensityForStats, themeForScene, type ThemeId } from "./sound-synth.ts";
+import {
+  type Stars,
+  TRIAL_BY_SCENE,
+  trialFlag,
+  type TrialId,
+  trialReward,
+  TRIALS,
+} from "./trials/trial-core.ts";
+import {
+  type Codex,
+  CODEX_EVENT,
+  CODEX_KEY,
+  parseCodex,
+  updateCodex,
+  withCrew,
+  withEnding,
+  withTrial,
+} from "./codex";
+import { registerServiceWorker, useInstallPrompt } from "./pwa";
+
+const TrialOverlay = lazy(() =>
+  import("./trials/TrialOverlay").then((module) => ({ default: module.TrialOverlay })),
+);
+const CodexDialog = lazy(() =>
+  import("./CodexDialog").then((module) => ({ default: module.CodexDialog })),
+);
+
+type CodexTab = "endings" | "crew" | "trials" | "guide";
+
+// The codex outlives every voyage: endings reached, crew met, trial records.
+function subscribeCodex(onChange: () => void) {
+  window.addEventListener(CODEX_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(CODEX_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function readCodexRaw() {
+  try {
+    return window.localStorage.getItem(CODEX_KEY);
+  } catch {
+    return null;
+  }
+}
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -4917,6 +4968,11 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [manifestOpen, setManifestOpen] = useState(false);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const [soundOn, setSoundOn] = useState(true);
+  const [activeTrial, setActiveTrial] = useState<{ id: TrialId; mode: "reward" | "practice" } | null>(null);
+  const codexRaw = useSyncExternalStore(subscribeCodex, readCodexRaw, () => null);
+  const codex = useMemo<Codex>(() => parseCodex(codexRaw), [codexRaw]);
+  const [codexTab, setCodexTab] = useState<CodexTab | null>(null);
+  const install = useInstallPrompt();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -4998,14 +5054,43 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       );
   }, [soundOn]);
 
+  const trialOpen = activeTrial !== null;
   useEffect(() => {
-    setMusicActive(state.started);
-  }, [state.started]);
+    setMusicActive(state.started || trialOpen);
+  }, [state.started, trialOpen]);
 
   const sceneIsEnding = Boolean(SCENES[state.sceneId]?.ending);
   useEffect(() => {
-    setMusicIntensity(sceneIsEnding ? 0 : intensityForStats(state.stats));
-  }, [sceneIsEnding, state.stats]);
+    setMusicIntensity(trialOpen ? 2 : sceneIsEnding ? 0 : intensityForStats(state.stats));
+  }, [sceneIsEnding, state.stats, trialOpen]);
+
+  // Each stretch of the voyage has its own theme; crew interludes keep the current one.
+  const musicThemeRef = useRef<ThemeId>("ash");
+  const activeTrialId = activeTrial?.id;
+  useEffect(() => {
+    if (activeTrialId) {
+      setMusicTheme(TRIALS[activeTrialId].theme);
+      return;
+    }
+    const next = themeForScene(state.sceneId, musicThemeRef.current);
+    musicThemeRef.current = next;
+    setMusicTheme(next);
+  }, [activeTrialId, state.sceneId]);
+
+  useEffect(() => {
+    registerServiceWorker(assetBase);
+  }, [assetBase]);
+
+  useEffect(() => {
+    if (!hydrated || !state.started) return;
+    updateCodex((entry) => withCrew(entry, state.crew));
+  }, [hydrated, state.crew, state.started]);
+
+  useEffect(() => {
+    if (!hydrated || !state.started || !SCENES[state.sceneId]?.ending) return;
+    const endingId = state.sceneId;
+    updateCodex((entry) => withEnding(entry, endingId, new Date().toISOString().slice(0, 10)));
+  }, [hydrated, state.sceneId, state.started]);
 
   useEffect(() => {
     if (!state.started) return;
@@ -5074,9 +5159,47 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const heroSrcSet =
     assetBase + "/images/odyssey-hero-960.webp 960w, " + heroSrc + " 1881w";
   const eventArt = eventArtPaths(assetBase, scene.art.file);
+  const sceneTrialId = TRIAL_BY_SCENE[state.sceneId] as TrialId | undefined;
+  const sceneTrial = sceneTrialId ? TRIALS[sceneTrialId] : null;
+  const sceneTrialDone = sceneTrial ? Boolean(state.flags[trialFlag(sceneTrial.id)]) : false;
+  const endingEntries = Object.entries(SCENES)
+    .filter(([, entry]) => entry.ending)
+    .map(([id, entry]) => ({
+      id,
+      number: entry.ending!.number,
+      title: entry.title,
+      location: entry.location,
+      epithet: entry.ending!.epithet,
+      caption: entry.art.caption,
+      focal: entry.art.focal,
+      hidden: entry.chapter.startsWith("隱藏"),
+    }));
+  const endingArt = eventArtPaths(assetBase, "endings");
 
   function beginVoyage() {
+    updateCodex((entry) => {
+      entry.voyages += 1;
+      return true;
+    });
     setState({ ...createInitialState(), started: true });
+  }
+
+  function finishTrial(stars: Stars) {
+    const current = activeTrial;
+    setActiveTrial(null);
+    if (!current) return;
+    updateCodex((entry) => withTrial(entry, current.id, stars));
+    if (current.mode !== "reward") return;
+    const flag = trialFlag(current.id);
+    const sceneId = TRIALS[current.id].sceneId;
+    setState((voyage) => {
+      if (voyage.flags[flag] || voyage.sceneId !== sceneId || voyage.pendingConsequence) return voyage;
+      return {
+        ...voyage,
+        stats: trialReward(voyage.stats, stars).stats,
+        flags: { ...voyage.flags, [flag]: true },
+      };
+    });
   }
 
   function restartVoyage() {
@@ -5254,11 +5377,44 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               <div className="game-facts" aria-label="遊戲資訊">
                 <span>三值 0–10</span>
                 <i aria-hidden="true" />
-                <span>17 名船員事件</span>
+                <span>4 場試煉與戰役</span>
                 <i aria-hidden="true" />
-                <span>派遣與情愫</span>
+                <span>7 種結局</span>
               </div>
             </div>
+
+            <nav className="landing-menu" aria-label="圖鑑與說明">
+              <button type="button" onClick={() => setCodexTab("endings")}>
+                結局圖鑑
+                <small>
+                  {Object.keys(codex.endings).length} / {endingEntries.length}
+                </small>
+              </button>
+              <button type="button" onClick={() => setCodexTab("crew")}>
+                船員圖鑑
+                <small>
+                  {Object.keys(codex.crew).length} / {Object.keys(CREW_CATALOG).length}
+                </small>
+              </button>
+              <button type="button" onClick={() => setCodexTab("trials")}>
+                試煉場
+                <small>
+                  {Object.keys(codex.trials).length} / {Object.keys(TRIALS).length}
+                </small>
+              </button>
+              <button type="button" onClick={() => setCodexTab("guide")}>
+                玩法說明
+              </button>
+              {install.available ? (
+                <button
+                  type="button"
+                  className="landing-menu__install"
+                  onClick={install.canPrompt ? install.prompt : () => setCodexTab("guide")}
+                >
+                  安裝成 App
+                </button>
+              ) : null}
+            </nav>
           </div>
 
           <footer className="landing__footer">
@@ -5773,6 +5929,38 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                   {body.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
                 </div>
 
+                {sceneTrial && !scene.ending ? (
+                  <aside
+                    className={"trial-card" + (sceneTrialDone ? " is-done" : "")}
+                    aria-labelledby="trial-card-title"
+                  >
+                    <span className="trial-card__sigil" aria-hidden="true">
+                      {sceneTrial.kind === "battle" ? "戰" : "試"}
+                    </span>
+                    <div className="trial-card__text">
+                      <p className="trial-card__kicker">
+                        {sceneTrial.kind === "battle" ? "可選戰役" : "可選試煉"}
+                        {sceneTrialDone ? ` ・ 已完成 ${"★".repeat(codex.trials[sceneTrial.id] ?? 0)}` : ""}
+                      </p>
+                      <h2 className="trial-card__title" id="trial-card-title">
+                        {sceneTrial.title}
+                      </h2>
+                      <p className="trial-card__teaser">
+                        {sceneTrialDone ? "已收下這場試煉的獎勵，可以再玩一次練手。" : sceneTrial.teaser}
+                      </p>
+                    </div>
+                    <button
+                      className="trial-card__button"
+                      type="button"
+                      onClick={() =>
+                        setActiveTrial({ id: sceneTrial.id, mode: sceneTrialDone ? "practice" : "reward" })
+                      }
+                    >
+                      {sceneTrialDone ? "再玩一次" : sceneTrial.kind === "battle" ? "開戰" : "挑戰"}
+                    </button>
+                  </aside>
+                ) : null}
+
                 {scene.ending ? (
               <div className="ending-actions">
                 <p className="ending-epithet">{scene.ending.epithet}</p>
@@ -6016,6 +6204,36 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           <p className="voyage__credit">取材自荷馬史詩《奧德賽》· 非官方電影改編</p>
         </section>
       )}
+      {activeTrial ? (
+        <Suspense fallback={null}>
+          <TrialOverlay
+            trialId={activeTrial.id}
+            mode={activeTrial.mode}
+            stats={state.stats}
+            bestStars={codex.trials[activeTrial.id] ?? 0}
+            onFinish={finishTrial}
+            onClose={() => setActiveTrial(null)}
+          />
+        </Suspense>
+      ) : null}
+
+      {codexTab ? (
+        <Suspense fallback={null}>
+          <CodexDialog
+            tab={codexTab}
+            codex={codex}
+            endings={endingEntries}
+            endingArt={endingArt}
+            install={install}
+            onTab={setCodexTab}
+            onClose={() => setCodexTab(null)}
+            onPractice={(id) => {
+              setCodexTab(null);
+              setActiveTrial({ id, mode: "practice" });
+            }}
+          />
+        </Suspense>
+      ) : null}
     </main>
   );
 }

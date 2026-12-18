@@ -1,23 +1,24 @@
 // Original procedural score and sound design for Odysseus.
 // Everything here is pure math (no DOM) so it can be unit-tested in Node:
+// a small modal composer with one theme per stretch of the voyage, plus
 // sample generators for a plucked lyre/bowstring, frame drum, bronze gong
-// and reverb tail, plus a small 7/8 composer in D Phrygian.
-
-export const STEPS_PER_BAR = 7; // 7/8, grouped 2 + 2 + 3
-export const EIGHTH_SECONDS = 0.27;
-export const BAR_SECONDS = STEPS_PER_BAR * EIGHTH_SECONDS;
-export const BARS_PER_CYCLE = 8;
-
-// D Phrygian: D Eb F G A Bb C — the dark mode of Greek modal music.
-export const SCALE_PITCH_CLASSES = [2, 3, 5, 7, 9, 10, 0] as const;
-
-// Bass roots for an 8-bar cycle, ending on the Phrygian cadence Eb → D.
-// MIDI 38 = D2.
-export const CYCLE_ROOTS = [38, 38, 39, 38, 36, 34, 39, 38] as const;
+// and reverb tail. Nothing here quotes or imitates an existing score.
 
 export type Intensity = 0 | 1 | 2;
 
-export type ScoreVoice = "bass" | "lyre" | "drum" | "gong" | "tick";
+export type ThemeId =
+  | "ash"
+  | "enchanted"
+  | "monster"
+  | "storm"
+  | "proteus"
+  | "underworld"
+  | "homecoming"
+  | "battle"
+  | "requiem"
+  | "triumph";
+
+export type ScoreVoice = "bass" | "lyre" | "drum" | "gong" | "tick" | "pad";
 
 export type ScoreEvent = {
   step: number;
@@ -25,15 +26,321 @@ export type ScoreEvent = {
   midi: number;
   velocity: number;
   pan?: number;
+  /** Pad notes only: how many steps the chord is held. */
+  length?: number;
 };
+
+type Hit = { step: number; velocity: number };
+type BassHit = Hit & { interval: number };
+
+export type Theme = {
+  id: ThemeId;
+  label: string;
+  /** Eighth-note grid of one bar. */
+  steps: number;
+  eighth: number;
+  /** Pitch classes of the mode (0 = C). */
+  scale: readonly number[];
+  /** MIDI bass root for each bar of the cycle. */
+  roots: readonly number[];
+  bass: readonly BassHit[];
+  /** Ghost notes added under pressure. */
+  bassFill: readonly BassHit[];
+  lyre: { chance: number; every: number; low: number; high: number; slots: readonly number[] };
+  drum: readonly Hit[];
+  drumFill: readonly Hit[];
+  /** Ticks (a dry wooden pulse) once intensity reaches this level; 3 = never. */
+  tickFrom: 0 | 1 | 2 | 3;
+  gongEvery: number;
+  /** Sustained choir-like chord every N bars (0 = none). */
+  padEvery: number;
+  drone: { level: number; cutoff: number };
+  /** Wind/surf noise level (storm seas). */
+  air: number;
+  /** Lowest intensity this theme plays at. */
+  floor: Intensity;
+};
+
+const PHRYGIAN_D = [2, 3, 5, 7, 9, 10, 0];
+
+export const THEMES: Record<ThemeId, Theme> = {
+  // 戰後灰燼 — the taut bowstring pulse in 7/8 (2+2+3), D Phrygian.
+  ash: {
+    id: "ash",
+    label: "灰燼",
+    steps: 7,
+    eighth: 0.27,
+    scale: PHRYGIAN_D,
+    roots: [38, 38, 39, 38, 36, 34, 39, 38],
+    bass: [
+      { step: 0, interval: 0, velocity: 1 },
+      { step: 2, interval: 7, velocity: 0.55 },
+      { step: 4, interval: 12, velocity: 0.72 },
+      { step: 5, interval: 7, velocity: 0.42 },
+      { step: 6, interval: 0, velocity: 0.5 },
+    ],
+    bassFill: [
+      { step: 1, interval: 0, velocity: 0.28 },
+      { step: 3, interval: 0, velocity: 0.3 },
+    ],
+    lyre: { chance: 0.62, every: 2, low: 62, high: 74, slots: [0, 2, 4, 5] },
+    drum: [{ step: 0, velocity: 0.42 }],
+    drumFill: [{ step: 4, velocity: 0.48 }, { step: 2, velocity: 0.32 }, { step: 5, velocity: 0.3 }],
+    tickFrom: 2,
+    gongEvery: 8,
+    padEvery: 0,
+    drone: { level: 0.055, cutoff: 620 },
+    air: 0,
+    floor: 0,
+  },
+  // 魔島・忘憂 — lotus, Circe, Calypso: floating 6/8 harp-lyre in D Lydian.
+  enchanted: {
+    id: "enchanted",
+    label: "魔島",
+    steps: 6,
+    eighth: 0.34,
+    scale: [2, 4, 6, 8, 9, 11, 1],
+    roots: [38, 40, 38, 35, 38, 40, 42, 38],
+    bass: [
+      { step: 0, interval: 0, velocity: 0.62 },
+      { step: 3, interval: 7, velocity: 0.36 },
+    ],
+    bassFill: [{ step: 5, interval: 12, velocity: 0.26 }],
+    lyre: { chance: 0.95, every: 1, low: 69, high: 86, slots: [0, 1, 2, 3, 4, 5] },
+    drum: [],
+    drumFill: [{ step: 0, velocity: 0.3 }],
+    tickFrom: 3,
+    gongEvery: 0,
+    padEvery: 4,
+    drone: { level: 0.035, cutoff: 950 },
+    air: 0,
+    floor: 0,
+  },
+  // 巨怪 — Cyclops, Laestrygonians, Scylla: heavy 5/8 in C Phrygian, the b2 growls.
+  monster: {
+    id: "monster",
+    label: "巨怪",
+    steps: 5,
+    eighth: 0.3,
+    scale: [0, 1, 3, 5, 7, 8, 10],
+    roots: [36, 36, 37, 36, 36, 32, 37, 36],
+    bass: [
+      { step: 0, interval: 0, velocity: 1 },
+      { step: 2, interval: 0, velocity: 0.5 },
+      { step: 3, interval: 1, velocity: 0.62 },
+      { step: 4, interval: 0, velocity: 0.42 },
+    ],
+    bassFill: [{ step: 1, interval: 12, velocity: 0.3 }],
+    lyre: { chance: 0.28, every: 2, low: 55, high: 67, slots: [0, 3] },
+    drum: [{ step: 0, velocity: 0.78 }, { step: 3, velocity: 0.56 }],
+    drumFill: [{ step: 2, velocity: 0.36 }, { step: 4, velocity: 0.3 }],
+    tickFrom: 1,
+    gongEvery: 4,
+    padEvery: 0,
+    drone: { level: 0.07, cutoff: 420 },
+    air: 0,
+    floor: 1,
+  },
+  // 風暴海 — Aeolus, Sirens, Helios, thunder: driving 9/8 (2+2+2+3) in E Phrygian.
+  storm: {
+    id: "storm",
+    label: "風暴",
+    steps: 9,
+    eighth: 0.19,
+    scale: [4, 5, 7, 9, 11, 0, 2],
+    roots: [40, 40, 41, 40, 38, 36, 41, 40],
+    bass: [
+      { step: 0, interval: 0, velocity: 1 },
+      { step: 1, interval: 12, velocity: 0.4 },
+      { step: 2, interval: 0, velocity: 0.62 },
+      { step: 3, interval: 12, velocity: 0.4 },
+      { step: 4, interval: 0, velocity: 0.62 },
+      { step: 5, interval: 12, velocity: 0.4 },
+      { step: 6, interval: 0, velocity: 0.7 },
+      { step: 8, interval: 7, velocity: 0.45 },
+    ],
+    bassFill: [{ step: 7, interval: 7, velocity: 0.35 }],
+    lyre: { chance: 0.5, every: 2, low: 64, high: 76, slots: [0, 2, 4, 6] },
+    drum: [{ step: 0, velocity: 0.6 }, { step: 6, velocity: 0.45 }],
+    drumFill: [{ step: 2, velocity: 0.36 }, { step: 4, velocity: 0.36 }],
+    tickFrom: 2,
+    gongEvery: 8,
+    padEvery: 0,
+    drone: { level: 0.05, cutoff: 700 },
+    air: 0.11,
+    floor: 1,
+  },
+  // 法羅斯・異鄉 — Egypt and the shape-shifter: 8/8 dum-tek, D Hijaz.
+  proteus: {
+    id: "proteus",
+    label: "異鄉",
+    steps: 8,
+    eighth: 0.24,
+    scale: [2, 3, 6, 7, 9, 10, 0],
+    roots: [38, 38, 39, 38, 36, 38, 39, 38],
+    bass: [
+      { step: 0, interval: 0, velocity: 0.9 },
+      { step: 3, interval: 0, velocity: 0.6 },
+      { step: 4, interval: 7, velocity: 0.55 },
+      { step: 6, interval: 12, velocity: 0.45 },
+    ],
+    bassFill: [{ step: 7, interval: 7, velocity: 0.3 }],
+    lyre: { chance: 0.8, every: 2, low: 62, high: 77, slots: [0, 2, 3, 5, 6] },
+    drum: [{ step: 0, velocity: 0.6 }, { step: 3, velocity: 0.42 }],
+    drumFill: [{ step: 4, velocity: 0.5 }],
+    tickFrom: 0,
+    gongEvery: 0,
+    padEvery: 0,
+    drone: { level: 0.05, cutoff: 760 },
+    air: 0,
+    floor: 0,
+  },
+  // 冥府 — the shore of the dead: slow A Aeolian, choir and gong, no drum.
+  underworld: {
+    id: "underworld",
+    label: "冥府",
+    steps: 4,
+    eighth: 0.55,
+    scale: [9, 11, 0, 2, 4, 5, 7],
+    roots: [33, 33, 29, 31],
+    bass: [{ step: 0, interval: 0, velocity: 0.6 }],
+    bassFill: [{ step: 2, interval: 7, velocity: 0.3 }],
+    lyre: { chance: 0.32, every: 2, low: 76, high: 88, slots: [1, 3] },
+    drum: [],
+    drumFill: [],
+    tickFrom: 3,
+    gongEvery: 4,
+    padEvery: 2,
+    drone: { level: 0.06, cutoff: 420 },
+    air: 0.03,
+    floor: 0,
+  },
+  // 伊薩卡 — homecoming: warm G Dorian in 3+3+2.
+  homecoming: {
+    id: "homecoming",
+    label: "故土",
+    steps: 8,
+    eighth: 0.25,
+    scale: [7, 9, 10, 0, 2, 4, 5],
+    roots: [43, 43, 41, 43, 36, 38, 41, 43],
+    bass: [
+      { step: 0, interval: 0, velocity: 0.9 },
+      { step: 3, interval: 7, velocity: 0.55 },
+      { step: 6, interval: 12, velocity: 0.6 },
+      { step: 7, interval: 7, velocity: 0.4 },
+    ],
+    bassFill: [{ step: 2, interval: 0, velocity: 0.28 }, { step: 5, interval: 0, velocity: 0.28 }],
+    lyre: { chance: 0.7, every: 2, low: 67, high: 79, slots: [0, 3, 5, 6] },
+    drum: [{ step: 0, velocity: 0.45 }],
+    drumFill: [{ step: 3, velocity: 0.38 }, { step: 6, velocity: 0.38 }],
+    tickFrom: 2,
+    gongEvery: 8,
+    padEvery: 8,
+    drone: { level: 0.05, cutoff: 800 },
+    air: 0,
+    floor: 0,
+  },
+  // 戰鬥 — trials and the hall battle: fast 7/8 drive, D Phrygian.
+  battle: {
+    id: "battle",
+    label: "戰鬥",
+    steps: 7,
+    eighth: 0.17,
+    scale: PHRYGIAN_D,
+    roots: [38, 38, 39, 38, 36, 36, 39, 38],
+    bass: [
+      { step: 0, interval: 0, velocity: 1 },
+      { step: 1, interval: 0, velocity: 0.45 },
+      { step: 2, interval: 7, velocity: 0.7 },
+      { step: 3, interval: 0, velocity: 0.45 },
+      { step: 4, interval: 12, velocity: 0.8 },
+      { step: 5, interval: 7, velocity: 0.5 },
+      { step: 6, interval: 1, velocity: 0.6 },
+    ],
+    bassFill: [],
+    lyre: { chance: 0.55, every: 2, low: 62, high: 74, slots: [0, 2, 4] },
+    drum: [{ step: 0, velocity: 0.8 }, { step: 2, velocity: 0.5 }, { step: 4, velocity: 0.65 }],
+    drumFill: [{ step: 6, velocity: 0.45 }, { step: 5, velocity: 0.3 }],
+    tickFrom: 1,
+    gongEvery: 4,
+    padEvery: 0,
+    drone: { level: 0.065, cutoff: 560 },
+    air: 0,
+    floor: 1,
+  },
+  // 安魂曲 — the dark endings: D Aeolian, slow, choir and single gong.
+  requiem: {
+    id: "requiem",
+    label: "安魂",
+    steps: 6,
+    eighth: 0.45,
+    scale: [2, 4, 5, 7, 9, 10, 0],
+    roots: [38, 34, 36, 33],
+    bass: [{ step: 0, interval: 0, velocity: 0.55 }],
+    bassFill: [],
+    lyre: { chance: 0.5, every: 2, low: 62, high: 74, slots: [0, 2, 4] },
+    drum: [],
+    drumFill: [],
+    tickFrom: 3,
+    gongEvery: 16,
+    padEvery: 2,
+    drone: { level: 0.045, cutoff: 480 },
+    air: 0,
+    floor: 0,
+  },
+  // 歸來 — the hopeful endings: D Mixolydian, open fifths and lyre.
+  triumph: {
+    id: "triumph",
+    label: "歸來",
+    steps: 6,
+    eighth: 0.3,
+    scale: [2, 4, 6, 7, 9, 11, 0],
+    roots: [38, 43, 36, 38],
+    bass: [
+      { step: 0, interval: 0, velocity: 0.7 },
+      { step: 3, interval: 7, velocity: 0.45 },
+    ],
+    bassFill: [],
+    lyre: { chance: 0.9, every: 1, low: 66, high: 81, slots: [0, 2, 3, 5] },
+    drum: [{ step: 0, velocity: 0.3 }],
+    drumFill: [],
+    tickFrom: 3,
+    gongEvery: 16,
+    padEvery: 2,
+    drone: { level: 0.04, cutoff: 900 },
+    air: 0,
+    floor: 0,
+  },
+};
+
+export function barSeconds(theme: Theme) {
+  return theme.steps * theme.eighth;
+}
+
+// Back-compat constants for the opening theme.
+export const STEPS_PER_BAR = THEMES.ash.steps;
+export const EIGHTH_SECONDS = THEMES.ash.eighth;
+export const BAR_SECONDS = barSeconds(THEMES.ash);
+export const BARS_PER_CYCLE = 8;
 
 export function midiToHz(midi: number) {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
-export function inScale(midi: number) {
-  const pitchClass = ((midi % 12) + 12) % 12;
-  return (SCALE_PITCH_CLASSES as readonly number[]).includes(pitchClass);
+function pitchClass(midi: number) {
+  return ((midi % 12) + 12) % 12;
+}
+
+export function inScale(midi: number, scale: readonly number[] = PHRYGIAN_D) {
+  return scale.includes(pitchClass(midi));
+}
+
+/** Move a note down to the nearest tone of the mode. */
+export function snapToScale(midi: number, scale: readonly number[]) {
+  for (let offset = 0; offset < 12; offset += 1) {
+    if (inScale(midi - offset, scale)) return midi - offset;
+  }
+  return midi;
 }
 
 /** Deterministic PRNG so every voyage hears the same, but varied, score. */
@@ -48,50 +355,55 @@ export function mulberry32(seed: number) {
   };
 }
 
-export function rootForBar(barIndex: number) {
-  const index = ((barIndex % BARS_PER_CYCLE) + BARS_PER_CYCLE) % BARS_PER_CYCLE;
-  return CYCLE_ROOTS[index];
+export function rootForBar(barIndex: number, theme: Theme = THEMES.ash) {
+  const length = theme.roots.length;
+  return theme.roots[((barIndex % length) + length) % length];
 }
 
-/** Scale tones of D Phrygian between two MIDI notes, inclusive. */
-export function scaleTonesBetween(low: number, high: number) {
+export function scaleTonesBetween(low: number, high: number, scale: readonly number[] = PHRYGIAN_D) {
   const tones: number[] = [];
   for (let midi = low; midi <= high; midi += 1) {
-    if (inScale(midi)) tones.push(midi);
+    if (inScale(midi, scale)) tones.push(midi);
   }
   return tones;
 }
 
-/** The notes for one bar of the underscore. */
-export function composeBar(barIndex: number, intensity: Intensity): ScoreEvent[] {
-  const root = rootForBar(barIndex);
-  const fifth = root + 7;
-  const events: ScoreEvent[] = [];
-  const random = mulberry32(0x0d155 + barIndex * 7919);
+/** Root, third and fifth of the mode above `root`, voiced as a pad chord. */
+export function chordTones(root: number, scale: readonly number[]) {
+  const third = inScale(root + 3, scale) ? root + 3 : root + 4;
+  const fifth = inScale(root + 7, scale) ? root + 7 : snapToScale(root + 7, scale);
+  return [root, third, fifth].map((midi) => snapToScale(midi, scale));
+}
 
-  // Plucked bass ostinato: the taut "bowstring" pulse of the voyage.
-  events.push(
-    { step: 0, voice: "bass", midi: root, velocity: 1 },
-    { step: 2, voice: "bass", midi: fifth, velocity: 0.55 },
-    { step: 4, voice: "bass", midi: root + 12, velocity: 0.72 },
-    { step: 5, voice: "bass", midi: fifth, velocity: 0.42 },
-    { step: 6, voice: "bass", midi: root, velocity: 0.5 },
-  );
-  if (intensity >= 1) {
-    events.push(
-      { step: 1, voice: "bass", midi: root, velocity: 0.28 },
-      { step: 3, voice: "bass", midi: root, velocity: 0.3 },
-    );
+/** The notes for one bar of a theme. */
+export function composeBar(
+  barIndex: number,
+  intensity: Intensity,
+  theme: Theme = THEMES.ash,
+): ScoreEvent[] {
+  const level = Math.max(intensity, theme.floor) as Intensity;
+  const root = rootForBar(barIndex, theme);
+  const events: ScoreEvent[] = [];
+  const random = mulberry32(0x0d155 + barIndex * 7919 + theme.id.length * 104729);
+  const scale = theme.scale;
+
+  const bassHits = level >= 1 ? [...theme.bass, ...theme.bassFill] : theme.bass;
+  for (const hit of bassHits) {
+    events.push({
+      step: hit.step,
+      voice: "bass",
+      midi: snapToScale(root + hit.interval, scale),
+      velocity: hit.velocity,
+    });
   }
 
-  // Lyre answers on alternate bars, always inside the mode.
-  const lyreChance = intensity === 2 ? 0.9 : 0.62;
-  if (barIndex % 2 === 1 && random() < lyreChance) {
-    const tones = scaleTonesBetween(62, 74).filter(
-      (midi) => (midi - root) % 12 !== 1 && (midi - root) % 12 !== 6,
+  const lyreChance = Math.min(1, theme.lyre.chance + (level === 2 ? 0.25 : 0));
+  if (barIndex % theme.lyre.every === theme.lyre.every - 1 && random() < lyreChance) {
+    const tones = scaleTonesBetween(theme.lyre.low, theme.lyre.high, scale).filter(
+      (midi) => pitchClass(midi - root) !== 1 && pitchClass(midi - root) !== 6,
     );
-    const slots = [0, 2, 4, 5];
-    const noteCount = 2 + Math.floor(random() * 3);
+    const slots = theme.lyre.slots;
+    const noteCount = Math.min(slots.length, 2 + Math.floor(random() * 3));
     let previous = Math.floor(random() * tones.length);
     for (let index = 0; index < noteCount; index += 1) {
       const leap = Math.floor(random() * 5) - 2;
@@ -106,30 +418,44 @@ export function composeBar(barIndex: number, intensity: Intensity): ScoreEvent[]
     }
   }
 
-  // Frame drum grows with the danger on deck.
-  events.push({ step: 0, voice: "drum", midi: 0, velocity: intensity === 0 ? 0.42 : 0.62 });
-  if (intensity >= 1) events.push({ step: 4, voice: "drum", midi: 0, velocity: 0.48 });
-  if (intensity === 2) {
-    events.push(
-      { step: 2, voice: "drum", midi: 0, velocity: 0.32 },
-      { step: 5, voice: "drum", midi: 0, velocity: 0.3 },
-    );
-    for (let step = 0; step < STEPS_PER_BAR; step += 1) {
+  const pressure = level === 0 ? 0.85 : 1;
+  for (const hit of theme.drum) {
+    events.push({ step: hit.step, voice: "drum", midi: 0, velocity: hit.velocity * pressure });
+  }
+  if (level >= 1) {
+    const fills = level === 2 ? theme.drumFill : theme.drumFill.slice(0, 1);
+    for (const hit of fills) events.push({ step: hit.step, voice: "drum", midi: 0, velocity: hit.velocity });
+  }
+  if (theme.tickFrom <= level) {
+    for (let step = 0; step < theme.steps; step += 1) {
       events.push({ step, voice: "tick", midi: 0, velocity: step % 2 === 0 ? 0.5 : 0.3 });
     }
   }
 
-  // A bronze gong marks each cycle (and every half-cycle under pressure).
-  const cycleBar = ((barIndex % BARS_PER_CYCLE) + BARS_PER_CYCLE) % BARS_PER_CYCLE;
-  if (cycleBar === 0 || (intensity === 2 && cycleBar === 4)) {
-    events.push({ step: 0, voice: "gong", midi: root - 12, velocity: intensity === 2 ? 0.55 : 0.38 });
+  if (theme.gongEvery > 0) {
+    const every = level === 2 ? Math.max(2, theme.gongEvery / 2) : theme.gongEvery;
+    if (barIndex % every === 0) {
+      events.push({
+        step: 0,
+        voice: "gong",
+        midi: snapToScale(root - 12, scale),
+        velocity: level === 2 ? 0.55 : 0.38,
+      });
+    }
+  }
+
+  if (theme.padEvery > 0 && barIndex % theme.padEvery === 0) {
+    const length = theme.steps * theme.padEvery;
+    chordTones(root + 12, scale).forEach((midi, index) => {
+      events.push({ step: 0, voice: "pad", midi, velocity: 0.5 - index * 0.08, length });
+    });
   }
 
   return events;
 }
 
 /** A short lyre answer that follows each bowstring release. */
-export function releasePhrase(root: number, variant: number) {
+export function releasePhrase(root: number, variant: number, scale: readonly number[] = PHRYGIAN_D) {
   const fifth = root + 7 + 12;
   const octave = root + 24;
   const phrases = [
@@ -138,8 +464,9 @@ export function releasePhrase(root: number, variant: number) {
     [fifth, octave - 2, octave],
     [octave + 3, octave],
   ];
-  return phrases[((variant % phrases.length) + phrases.length) % phrases.length]
-    .map((midi) => (inScale(midi) ? midi : midi - 1));
+  return phrases[((variant % phrases.length) + phrases.length) % phrases.length].map((midi) =>
+    snapToScale(midi, scale),
+  );
 }
 
 export function intensityForStats(stats: { wit: number; hearts: number; wrath: number }): Intensity {
@@ -151,6 +478,34 @@ export function intensityForStats(stats: { wit: number; hearts: number; wrath: n
   if (distance >= 4) return 2;
   if (distance >= 3) return 1;
   return 0;
+}
+
+const SCENE_THEMES: Array<[ThemeId, string[]]> = [
+  ["ash", ["s01", "ag01", "ag02", "ag03", "ag04", "ag05", "ce02", "ce06", "ce09"]],
+  ["enchanted", ["s02", "s09", "s10", "ci03", "s16", "s17", "ce01", "ce07"]],
+  ["monster", ["s03", "s04", "ci02", "s05", "s08", "op03", "s13", "ce04"]],
+  ["storm", ["s06", "s07", "s12", "ci04", "op01", "s14", "s15"]],
+  ["proteus", ["pr01", "pr02", "pr03", "pr04", "pr05", "ci05", "op02"]],
+  ["underworld", ["s11", "ce08", "vi01"]],
+  [
+    "homecoming",
+    ["py01", "py02", "py03", "py04", "py05", "s18", "s19", "s20", "s21", "s23", "ce10", "ce11", "ce12", "ro01", "ro02"],
+  ],
+  ["battle", ["s22"]],
+  ["triumph", ["e1", "e5", "e6", "e7"]],
+  ["requiem", ["e2", "e3", "e4"]],
+];
+
+const THEME_BY_SCENE = new Map<string, ThemeId>(
+  SCENE_THEMES.flatMap(([theme, scenes]) => scenes.map((scene) => [scene, theme] as const)),
+);
+
+/**
+ * Theme for a scene. Crew interludes that sit between regions keep whatever
+ * is already playing, so `fallback` is returned for unmapped scenes.
+ */
+export function themeForScene(sceneId: string, fallback: ThemeId = "ash"): ThemeId {
+  return THEME_BY_SCENE.get(sceneId) ?? fallback;
 }
 
 // ---------------------------------------------------------------------------

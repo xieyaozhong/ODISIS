@@ -659,7 +659,8 @@ test("plays the original score and a bowstring release on every choice", async (
     component.indexOf("function continueVoyage()"),
   );
   assert.match(chooseBody, /playBowRelease\(\)/);
-  assert.match(component, /setMusicActive\(state\.started\)/);
+  assert.match(component, /setMusicActive\(state\.started \|\| trialOpen\)/);
+  assert.match(component, /setMusicTheme\(next\)/);
   assert.match(component, /odisis-sound-v1/);
   assert.match(component, /aria-pressed=\{on\}/);
   assert.match(engine, /export function playBowRelease/);

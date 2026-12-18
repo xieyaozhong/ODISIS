@@ -90,3 +90,39 @@ test("danger thickens the music and release phrases resolve in mode", () => {
     }
   }
 });
+
+test("every chapter theme stays in its own mode and has its own pulse", async () => {
+  const { THEMES, barSeconds, composeBar, inScale, themeForScene, chordTones } = await import(
+    "../components/sound-synth.ts"
+  );
+  const pulses = new Set();
+  for (const theme of Object.values(THEMES)) {
+    pulses.add(`${theme.steps}:${theme.eighth}`);
+    assert.ok(barSeconds(theme) > 1 && barSeconds(theme) < 3, `${theme.id} bar length`);
+    for (let bar = 0; bar < 16; bar += 1) {
+      for (const intensity of [0, 1, 2]) {
+        for (const event of composeBar(bar, intensity, theme)) {
+          assert.ok(event.step >= 0 && event.step < theme.steps, `${theme.id} step`);
+          if (["bass", "lyre", "gong", "pad"].includes(event.voice)) {
+            assert.ok(inScale(event.midi, theme.scale), `${theme.id} ${event.voice} ${event.midi}`);
+          }
+        }
+      }
+    }
+    chordTones(theme.roots[0] + 12, theme.scale).forEach((midi) =>
+      assert.ok(inScale(midi, theme.scale)),
+    );
+  }
+  assert.ok(pulses.size >= 8, "themes do not share one tempo and meter");
+
+  assert.equal(themeForScene("s01"), "ash");
+  assert.equal(themeForScene("s04"), "monster");
+  assert.equal(themeForScene("s11"), "underworld");
+  assert.equal(themeForScene("s12"), "storm");
+  assert.equal(themeForScene("pr03"), "proteus");
+  assert.equal(themeForScene("s21"), "homecoming");
+  assert.equal(themeForScene("s22"), "battle");
+  assert.equal(themeForScene("e1"), "triumph");
+  assert.equal(themeForScene("e4"), "requiem");
+  assert.equal(themeForScene("ci01", "storm"), "storm", "crew interludes keep the current theme");
+});

@@ -17,6 +17,12 @@ export const metadata: Metadata = {
     icon: [{ url: basePath + "/favicon.svg", type: "image/svg+xml" }],
     apple: [{ url: basePath + "/apple-touch-icon.png", sizes: "180x180" }],
   },
+  manifest: basePath + "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "Odysseus",
+    statusBarStyle: "black-translucent",
+  },
   openGraph: {
     title: "Odysseus｜64 幕互動冒險",
     description:
