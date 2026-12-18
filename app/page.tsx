@@ -1,6 +1,5 @@
 import { OdysseyGame } from "../components/OdysseyGame";
 import { OnboardingGuide } from "../components/OnboardingGuide";
-import { StatHud } from "../components/StatHud";
 
 export const dynamic = "force-static";
 
@@ -10,7 +9,6 @@ export default function Home() {
   return (
     <>
       <OdysseyGame assetBase={basePath} />
-      <StatHud />
       <OnboardingGuide />
     </>
   );

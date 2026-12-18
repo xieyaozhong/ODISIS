@@ -26,6 +26,7 @@ const GAME_STORAGE_KEYS = [
   "odisis-voyage-v1",
 ];
 
+const VOYAGE_SAVED_EVENT = "odisis:voyage-saved";
 const GUIDE_KEY = "odisis-onboarding-v1";
 const WARNING_KEY = "odisis-onboarding-warning-v1";
 const MANIFEST_KEY = "odisis-onboarding-manifest-v1";
@@ -303,12 +304,13 @@ export function OnboardingGuide() {
     };
 
     sync();
-    const interval = window.setInterval(sync, 300);
+    // The game announces each save; other tabs are covered by "storage".
+    window.addEventListener(VOYAGE_SAVED_EVENT, sync);
     window.addEventListener("storage", sync);
     document.addEventListener("visibilitychange", sync);
 
     return () => {
-      window.clearInterval(interval);
+      window.removeEventListener(VOYAGE_SAVED_EVENT, sync);
       window.removeEventListener("storage", sync);
       document.removeEventListener("visibilitychange", sync);
     };

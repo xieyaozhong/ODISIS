@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import styles from "./StatHud.module.css";
 
 type StatKey = "wit" | "hearts" | "wrath";
@@ -12,15 +11,6 @@ type StatSnapshot = {
   triggered: StatKey[];
   heartsProtected: boolean;
 };
-
-const STORAGE_KEYS = [
-  "odisis-voyage-v6",
-  "odisis-voyage-v5",
-  "odisis-voyage-v4",
-  "odisis-voyage-v3",
-  "odisis-voyage-v2",
-  "odisis-voyage-v1",
-];
 
 const STAT_ORDER: StatKey[] = ["wit", "hearts", "wrath"];
 
@@ -58,57 +48,45 @@ function normalizeStat(value: unknown) {
   return Math.max(0, Math.min(10, Math.round(value)));
 }
 
-function readSnapshot(): StatSnapshot | null {
-  for (const key of STORAGE_KEYS) {
-    const stored = window.localStorage.getItem(key);
-    if (!stored) continue;
+export type StatHudVoyage = {
+  started?: boolean;
+  stats?: Partial<Record<StatKey, unknown>>;
+  pendingConsequence?: {
+    statBacklashes?: Array<{ stat?: unknown }>;
+  } | null;
+  flags?: Record<string, unknown>;
+  crew?: Record<string, unknown>;
+};
 
-    try {
-      const parsed = JSON.parse(stored) as {
-        started?: unknown;
-        stats?: Partial<Record<StatKey, unknown>>;
-        pendingConsequence?: {
-          statBacklashes?: Array<{ stat?: unknown }>;
-        } | null;
-        flags?: Record<string, unknown>;
-        crew?: Record<string, unknown>;
-      };
-      const stats = parsed.stats ?? {};
-      const triggered = Array.isArray(
-        parsed.pendingConsequence?.statBacklashes,
-      )
-        ? parsed.pendingConsequence.statBacklashes
-            .map((event) => event?.stat)
-            .filter(
-              (stat): stat is StatKey =>
-                stat === "wit" || stat === "hearts" || stat === "wrath",
-            )
-        : [];
+function snapshotFrom(voyage: StatHudVoyage): StatSnapshot {
+  const stats = voyage.stats ?? {};
+  const triggered = Array.isArray(voyage.pendingConsequence?.statBacklashes)
+    ? voyage.pendingConsequence.statBacklashes
+        .map((event) => event?.stat)
+        .filter(
+          (stat): stat is StatKey =>
+            stat === "wit" || stat === "hearts" || stat === "wrath",
+        )
+    : [];
 
-      const flags = parsed.flags ?? {};
-      const crew = parsed.crew ?? {};
-      const heartsProtected = ROMANCE_SHIELD_PAIRS.some(
-        (pair) =>
-          flags[pair.flag] === true &&
-          pair.crew.every((crewId) => crew[crewId] === "aboard"),
-      );
+  const flags = voyage.flags ?? {};
+  const crew = voyage.crew ?? {};
+  const heartsProtected = ROMANCE_SHIELD_PAIRS.some(
+    (pair) =>
+      flags[pair.flag] === true &&
+      pair.crew.every((crewId) => crew[crewId] === "aboard"),
+  );
 
-      return {
-        started: parsed.started === true,
-        stats: {
-          wit: normalizeStat(stats.wit),
-          hearts: normalizeStat(stats.hearts),
-          wrath: normalizeStat(stats.wrath),
-        },
-        triggered: [...new Set(triggered)],
-        heartsProtected,
-      };
-    } catch {
-      continue;
-    }
-  }
-
-  return null;
+  return {
+    started: voyage.started === true,
+    stats: {
+      wit: normalizeStat(stats.wit),
+      hearts: normalizeStat(stats.hearts),
+      wrath: normalizeStat(stats.wrath),
+    },
+    triggered: [...new Set(triggered)],
+    heartsProtected,
+  };
 }
 
 function getRiskLevel(
@@ -191,34 +169,10 @@ function StatIcon({ stat }: { stat: StatKey }) {
   );
 }
 
-export function StatHud() {
-  const [snapshot, setSnapshot] = useState<StatSnapshot | null>(null);
-  const signatureRef = useRef("");
+export function StatHud({ voyage }: { voyage: StatHudVoyage }) {
+  const snapshot = snapshotFrom(voyage);
 
-  useEffect(() => {
-    const sync = () => {
-      const next = readSnapshot();
-      const signature = next
-        ? `${next.started}:${next.stats.wit}:${next.stats.hearts}:${next.stats.wrath}:${next.triggered.join(",")}:${next.heartsProtected}`
-        : "empty";
-      if (signature === signatureRef.current) return;
-      signatureRef.current = signature;
-      setSnapshot(next);
-    };
-
-    sync();
-    const interval = window.setInterval(sync, 250);
-    window.addEventListener("storage", sync);
-    document.addEventListener("visibilitychange", sync);
-
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("storage", sync);
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, []);
-
-  if (!snapshot?.started) return null;
+  if (!snapshot.started) return null;
 
   return (
     <section className={styles.hud} aria-label="極值反噬風險">

@@ -4,18 +4,18 @@ import test from "node:test";
 
 const root = new URL("../", import.meta.url);
 const EVENT_ART_FILES = [
-  "departure.png",
-  "agamemnon.png",
-  "islands.png",
-  "monsters.png",
-  "witch-underworld.png",
-  "sirens-storm.png",
-  "homecoming.png",
-  "endings.png",
-  "crew-rivalry.png",
-  "giant-hunger.png",
-  "proteus-egypt.png",
-  "pylos-oar.png",
+  "departure",
+  "agamemnon",
+  "islands",
+  "monsters",
+  "witch-underworld",
+  "sirens-storm",
+  "homecoming",
+  "endings",
+  "crew-rivalry",
+  "giant-hunger",
+  "proteus-egypt",
+  "pylos-oar",
 ];
 
 test("exports a complete Odyssey game shell", async () => {
@@ -26,7 +26,7 @@ test("exports a complete Odyssey game shell", async () => {
     readFile(new URL("package.json", root), "utf8"),
     readFile(new URL("app/globals.css", root), "utf8"),
     readFile(new URL("components/fleet-engine.ts", root), "utf8"),
-    stat(new URL("public/og-v6.png", root)),
+    stat(new URL("public/og-v7.jpg", root)),
   ]);
 
   assert.match(html, /<html lang="zh-Hant"/i);
@@ -71,7 +71,7 @@ test("exports a complete Odyssey game shell", async () => {
   assert.doesNotMatch(styles, /choice__deltas/);
   assert.doesNotMatch(component, /Christopher Nolan|Matt Damon|Universal|IMAX/);
   assert.doesNotMatch(layout, /codex-preview|Starter Project/);
-  assert.match(layout, /og-v6\.png/);
+  assert.match(layout, /og-v7\.jpg/);
   assert.match(layout, /width: 1536/);
   assert.match(layout, /height: 1024/);
   assert.ok(socialCard.size > 100_000);
@@ -262,20 +262,21 @@ test("assigns unique, readable event art metadata to all 68 scenes", async () =>
   });
 
   const assets = await Promise.all(
-    EVENT_ART_FILES.map((file) =>
-      stat(new URL(`public/images/events/${file}`, root)),
-    ),
+    EVENT_ART_FILES.flatMap((file) => [
+      stat(new URL(`public/images/events/${file}.webp`, root)),
+      stat(new URL(`public/images/events/${file}-960.webp`, root)),
+    ]),
   );
   assets.forEach((asset) => {
     assert.equal(asset.isFile(), true);
     assert.ok(asset.size > 10_000);
+    assert.ok(asset.size < 400_000, "event art should stay web-sized");
   });
 
   assert.match(component, /className="event-art"/);
-  assert.match(
-    component,
-    /assetBase \+ "\/images\/events\/" \+ scene\.art\.file/,
-  );
+  assert.match(component, /eventArtPaths\(assetBase, scene\.art\.file\)/);
+  assert.match(component, /"\/images\/events\/" \+ file/);
+  assert.match(component, /srcSet=\{eventArt\.srcSet\}/);
   assert.match(component, /<img[\s\S]+?alt=""[\s\S]+?<figcaption>/);
 });
 

@@ -2,7 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 const siteUrl = "https://xieyaozhong.github.io/ODISIS/";
-const socialImage = new URL("og-v6.png", siteUrl).toString();
+const socialImage = new URL("og-v7.jpg", siteUrl).toString();
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -12,6 +13,10 @@ export const metadata: Metadata = {
   applicationName: "Odysseus",
   authors: [{ name: "Odysseus" }],
   alternates: { canonical: siteUrl },
+  icons: {
+    icon: [{ url: basePath + "/favicon.svg", type: "image/svg+xml" }],
+    apple: [{ url: basePath + "/apple-touch-icon.png", sizes: "180x180" }],
+  },
   openGraph: {
     title: "Odysseus｜64 幕互動冒險",
     description:
@@ -25,6 +30,7 @@ export const metadata: Metadata = {
         url: socialImage,
         width: 1536,
         height: 1024,
+        type: "image/jpeg",
         alt: "Odysseus 船員在風暴海面迎戰巨怪的黑陶剪影",
       },
     ],

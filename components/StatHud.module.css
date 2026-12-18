@@ -1,14 +1,14 @@
+/* Desktop: a strip aligned with the story card, which starts below it. */
 .hud {
-  position: fixed;
-  top: 92px;
+  position: absolute;
+  top: 102px;
   right: 32px;
-  left: 350px;
-  z-index: 8;
+  z-index: 4;
   display: grid;
-  max-width: 720px;
+  width: min(610px, calc(100vw - 390px));
+  height: var(--hud-height, 64px);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin: 0 auto;
   pointer-events: none;
 }
 
@@ -280,20 +280,38 @@
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-height: 720px) and (min-width: 1041px) {
   .hud {
-    top: 88px;
-    right: 16px;
-    left: 16px;
-    max-width: none;
+    top: 92px;
+  }
+}
+
+/* Stacked layouts: stays in the page flow and sticks to the top while reading. */
+@media (max-width: 1040px) {
+  .hud {
+    position: sticky;
+    top: 0;
+    right: auto;
+    z-index: 6;
+    width: min(680px, 100%);
+    height: auto;
+    margin: 12px auto 0;
+    padding: 8px 0;
+    background: linear-gradient(180deg, rgba(7, 10, 13, 0.96), rgba(7, 10, 13, 0.84));
+  }
+}
+
+@media (max-width: 720px) {
+  .hud {
+    width: 100%;
+    margin: 0;
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(238, 232, 219, 0.1);
   }
 }
 
 @media (max-width: 620px) {
   .hud {
-    top: 76px;
-    right: 8px;
-    left: 8px;
     gap: 4px;
   }
 

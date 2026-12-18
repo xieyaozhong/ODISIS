@@ -55,6 +55,7 @@ import {
   type StatBacklashEvent,
   type VoyageStats,
 } from "./choice-flow";
+import { StatHud } from "./StatHud";
 
 type StatKey = "wit" | "hearts" | "wrath";
 
@@ -117,18 +118,45 @@ type DispatchChoice = {
 type Choice = StandardChoice | ConflictChoice | DispatchChoice;
 
 type EventArtFile =
-  | "departure.png"
-  | "agamemnon.png"
-  | "islands.png"
-  | "monsters.png"
-  | "witch-underworld.png"
-  | "sirens-storm.png"
-  | "homecoming.png"
-  | "endings.png"
-  | "crew-rivalry.png"
-  | "giant-hunger.png"
-  | "proteus-egypt.png"
-  | "pylos-oar.png";
+  | "departure"
+  | "agamemnon"
+  | "islands"
+  | "monsters"
+  | "witch-underworld"
+  | "sirens-storm"
+  | "homecoming"
+  | "endings"
+  | "crew-rivalry"
+  | "giant-hunger"
+  | "proteus-egypt"
+  | "pylos-oar";
+
+// Event art ships as WebP in two widths; the browser picks one from `sizes`.
+const EVENT_ART_SIZES =
+  "(max-width: 720px) 100vw, (max-width: 1040px) min(680px, 100vw), 560px";
+
+function eventArtPaths(assetBase: string, file: EventArtFile) {
+  const stem = assetBase + "/images/events/" + file;
+  return {
+    src: stem + ".webp",
+    srcSet: stem + "-960.webp 960w, " + stem + ".webp 1600w",
+  };
+}
+
+const prefetchedArt = new Set<EventArtFile>();
+
+function prefetchEventArt(assetBase: string, files: Iterable<EventArtFile>) {
+  for (const file of files) {
+    if (prefetchedArt.has(file)) continue;
+    prefetchedArt.add(file);
+    const { src, srcSet } = eventArtPaths(assetBase, file);
+    const image = new Image();
+    image.decoding = "async";
+    image.sizes = EVENT_ART_SIZES;
+    image.srcset = srcSet;
+    image.src = src;
+  }
+}
 
 type SceneArt = {
   file: EventArtFile;
@@ -153,6 +181,7 @@ type Scene = {
 };
 
 const STORAGE_KEY = "odisis-voyage-v6";
+const VOYAGE_SAVED_EVENT = "odisis:voyage-saved";
 const V5_STORAGE_KEY = "odisis-voyage-v5";
 const V4_STORAGE_KEY = "odisis-voyage-v4";
 const V3_STORAGE_KEY = "odisis-voyage-v3";
@@ -310,7 +339,7 @@ function buildRomanceEpilogues(state: GameState, endingId: EndingId) {
 const SCENES: Record<string, Scene> = {
   s01: {
     art: {
-      file: "departure.png",
+      file: "departure",
       caption: "灰燼退到船尾，十二艘黑船把歸途交給第一道槳。",
       sigil: "灰",
       focal: "50% 48%",
@@ -372,7 +401,7 @@ const SCENES: Record<string, Scene> = {
   },
   ag01: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "獅旗在分航線上翻飛，一支回頭槳改寫聯軍最後的夜。",
       sigil: "槳",
       focal: "42% 46%",
@@ -437,7 +466,7 @@ const SCENES: Record<string, Scene> = {
   },
   ag02: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "祭火被海風壓低，勝利者必須親自支付戰爭留下的債。",
       sigil: "祭",
       focal: "48% 44%",
@@ -499,7 +528,7 @@ const SCENES: Record<string, Scene> = {
   },
   ag03: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "假星排列成港口，礁壁在每一道歡迎的火光後等待。",
       sigil: "星",
       focal: "56% 42%",
@@ -574,7 +603,7 @@ const SCENES: Record<string, Scene> = {
   },
   ag04: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "紅線打成浴池、獵網與斧，預言比王船更早抵達故鄉。",
       sigil: "線",
       focal: "62% 45%",
@@ -647,7 +676,7 @@ const SCENES: Record<string, Scene> = {
   },
   ag05: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "獅門向東，伊薩卡向西，兩位王在浪脊上切斷編隊。",
       sigil: "獅",
       focal: "68% 48%",
@@ -751,7 +780,7 @@ const SCENES: Record<string, Scene> = {
   },
   ci01: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "兩把短劍因錯置的佔有欲出鞘，預言者站在爭端之外，拒絕成為任何人的戰利品。",
       sigil: "爭",
       focal: "20% 47%",
@@ -809,7 +838,7 @@ const SCENES: Record<string, Scene> = {
   },
   s02: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "白蓮花粉覆住腳印，遺忘在岸上長成最溫柔的牢籠。",
       sigil: "蓮",
       focal: "28% 48%",
@@ -861,7 +890,7 @@ const SCENES: Record<string, Scene> = {
   },
   s03: {
     art: {
-      file: "monsters.png",
+      file: "monsters",
       caption: "乳酪與青銅杯留在洞中，巨大的影子正從日光裡走近。",
       sigil: "杯",
       focal: "34% 46%",
@@ -911,7 +940,7 @@ const SCENES: Record<string, Scene> = {
   },
   s04: {
     art: {
-      file: "monsters.png",
+      file: "monsters",
       caption: "一隻眼守住唯一出口，語言、酒與羊群成為另一種武器。",
       sigil: "眼",
       focal: "50% 44%",
@@ -997,7 +1026,7 @@ const SCENES: Record<string, Scene> = {
   },
   ci02: {
     art: {
-      file: "giant-hunger.png",
+      file: "giant-hunger",
       caption: "獨眼巨人擋住崖石，也壓住三排槳位；空甕提醒眾人，保護從來不是沒有代價。",
       sigil: "飢",
       focal: "36% 43%",
@@ -1137,7 +1166,7 @@ const SCENES: Record<string, Scene> = {
   },
   s05: {
     art: {
-      file: "monsters.png",
+      file: "monsters",
       caption: "礁岸正在遠去，一個名字卻能比船槳更快抵達海神耳中。",
       sigil: "名",
       focal: "66% 46%",
@@ -1177,7 +1206,7 @@ const SCENES: Record<string, Scene> = {
   },
   s06: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "家鄉燈火近得像能伸手觸碰，風袋卻在猜疑中緩緩鼓動。",
       sigil: "風",
       focal: "31% 54%",
@@ -1239,7 +1268,7 @@ const SCENES: Record<string, Scene> = {
   },
   pr01: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "紅帆與黑帆一同困在法羅斯的無風海面，海豹群守著比淡水更難取得的答案。",
       sigil: "砂",
       focal: "17% 53%",
@@ -1302,7 +1331,7 @@ const SCENES: Record<string, Scene> = {
   },
   pr02: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "伊多忒亞把海豹皮放在礁石上，要求尋路者先回答自己為何需要答案。",
       sigil: "豹",
       focal: "37% 57%",
@@ -1369,7 +1398,7 @@ const SCENES: Record<string, Scene> = {
   },
   pr03: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "獅爪、蛇身與巨浪疊在同一個老人身上，每次變形都試圖讓抓住他的人懷疑自己的手。",
       sigil: "變",
       focal: "54% 43%",
@@ -1432,7 +1461,7 @@ const SCENES: Record<string, Scene> = {
   },
   pr04: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "退潮黑礁上，海老人只肯交出一個完整答案；諸王的命運與全船的歸途不能同時被問完。",
       sigil: "言",
       focal: "69% 54%",
@@ -1483,7 +1512,7 @@ const SCENES: Record<string, Scene> = {
   },
   pr05: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "祭煙終於牽來北風，紅帆與黑帆在法羅斯外海分開，潮汐之女站在兩條歸途之間。",
       sigil: "潮",
       focal: "86% 51%",
@@ -1559,7 +1588,7 @@ const SCENES: Record<string, Scene> = {
   },
   ci05: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "同一張水手的臉在霧裡出現兩次，海潮嚮導的天賦開始侵蝕每個人對熟悉面孔的信任。",
       sigil: "幻",
       focal: "82% 45%",
@@ -1619,7 +1648,7 @@ const SCENES: Record<string, Scene> = {
   },
   s07: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "所有逆風同時逃出袋口，伊薩卡縮成浪後的一粒火。",
       sigil: "逆",
       focal: "46% 55%",
@@ -1667,7 +1696,7 @@ const SCENES: Record<string, Scene> = {
   },
   s08: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "港灣像石碗合攏，落下的山把艦隊與呼救聲一同擊碎。",
       sigil: "石",
       focal: "71% 52%",
@@ -1737,7 +1766,7 @@ const SCENES: Record<string, Scene> = {
   },
   s09: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "女巫的杯映出野獸與人，黑根白花在劍影旁悄然綻放。",
       sigil: "藥",
       focal: "30% 48%",
@@ -1793,7 +1822,7 @@ const SCENES: Record<string, Scene> = {
   },
   s10: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "安全的島偷走四季，停泊越久，家的輪廓便越像傳說。",
       sigil: "島",
       focal: "52% 50%",
@@ -1865,7 +1894,7 @@ const SCENES: Record<string, Scene> = {
   },
   ci03: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "曾被變成豬的水手握刀守夜，女巫安睡在主桅下；真正先醒來的是沒有規則的恐懼。",
       sigil: "咒",
       focal: "47% 51%",
@@ -1953,7 +1982,7 @@ const SCENES: Record<string, Scene> = {
   },
   s11: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "黑水托起死者的聲音，每個答案都要求活人帶走一份重量。",
       sigil: "冥",
       focal: "72% 52%",
@@ -2032,7 +2061,7 @@ const SCENES: Record<string, Scene> = {
   },
   s12: {
     art: {
-      file: "sirens-storm.png",
+      file: "sirens-storm",
       caption: "羽翼掠過桅頂，最危險的歌聲唱著你最想相信的自己。",
       sigil: "歌",
       focal: "24% 45%",
@@ -2113,7 +2142,7 @@ const SCENES: Record<string, Scene> = {
   },
   ci04: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "有人為搶奪歌者附近的值更位置荒廢索具，致命的不是她的歌，而是把注意誤認成階級。",
       sigil: "妒",
       focal: "64% 49%",
@@ -2202,7 +2231,7 @@ const SCENES: Record<string, Scene> = {
   },
   s13: {
     art: {
-      file: "sirens-storm.png",
+      file: "sirens-storm",
       caption: "多首海怪與深海漩渦分立兩側，第三道潮流細如刀鋒。",
       sigil: "峽",
       focal: "58% 48%",
@@ -2288,7 +2317,7 @@ const SCENES: Record<string, Scene> = {
   },
   s14: {
     art: {
-      file: "sirens-storm.png",
+      file: "sirens-storm",
       caption: "金角牛群在雷雲下低頭吃草，飢餓則替禁令尋找裂縫。",
       sigil: "牛",
       focal: "76% 46%",
@@ -2351,7 +2380,7 @@ const SCENES: Record<string, Scene> = {
   },
   s15: {
     art: {
-      file: "sirens-storm.png",
+      file: "sirens-storm",
       caption: "雷光先把船槳照白，下一瞬便只剩木片與伸向浪外的手。",
       sigil: "雷",
       focal: "50% 58%",
@@ -2462,7 +2491,7 @@ const SCENES: Record<string, Scene> = {
   },
   s16: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "沒有季節的海岸許諾永生，也把伊薩卡磨成夢裡的細線。",
       sigil: "永",
       focal: "60% 52%",
@@ -2510,7 +2539,7 @@ const SCENES: Record<string, Scene> = {
   },
   s17: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "陌生火堆等待一個版本，而死者姓名在每次省略裡重新沉沒。",
       sigil: "憶",
       focal: "26% 46%",
@@ -2613,7 +2642,7 @@ const SCENES: Record<string, Scene> = {
   },
   py01: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "九座火壇沿紅沙燃燒，海神的煙把陌生船影量成一筆未清的舊債。",
       sigil: "祀",
       focal: "12% 54%",
@@ -2663,7 +2692,7 @@ const SCENES: Record<string, Scene> = {
   },
   py02: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "老王沒有替英雄開口；火圈中的空位，留給那些一直被史詩省略的人。",
       sigil: "證",
       focal: "30% 56%",
@@ -2713,7 +2742,7 @@ const SCENES: Record<string, Scene> = {
   },
   py03: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "一個年輕人的繩結留在船舷，像父子之間尚未說出口、卻已拉緊的問題。",
       sigil: "結",
       focal: "50% 55%",
@@ -2776,7 +2805,7 @@ const SCENES: Record<string, Scene> = {
   },
   py04: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "海槳越過浪線走向麥田；當農人把它認成揚穀鏟，預言終於找到岸。",
       sigil: "穀",
       focal: "74% 50%",
@@ -2838,7 +2867,7 @@ const SCENES: Record<string, Scene> = {
   },
   py05: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "返鄉船重新向北，老王留在祭火旁；前方等著你的，是一個不再只屬於父親的兒子。",
       sigil: "父",
       focal: "91% 48%",
@@ -2887,7 +2916,7 @@ const SCENES: Record<string, Scene> = {
   },
   s18: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "故土藏在霧裡，乞丐披風替返鄉的王保守最後一個名字。",
       sigil: "霧",
       focal: "34% 52%",
@@ -2996,7 +3025,7 @@ const SCENES: Record<string, Scene> = {
   },
   s19: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "骨頭飛過宴席，帷幕後的目光衡量一位陌生人的忍耐。",
       sigil: "忍",
       focal: "43% 48%",
@@ -3058,7 +3087,7 @@ const SCENES: Record<string, Scene> = {
   },
   s20: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "海灘上的火把照見父子，也照見伊薩卡已長出的新領袖。",
       sigil: "盟",
       focal: "52% 56%",
@@ -3106,7 +3135,7 @@ const SCENES: Record<string, Scene> = {
   },
   s21: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "舊弓記得掌紋，一支箭把十二個斧孔連成回家的證明。",
       sigil: "弓",
       focal: "61% 47%",
@@ -3153,7 +3182,7 @@ const SCENES: Record<string, Scene> = {
   },
   s22: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "宮門與廣場彼此對峙，鄰居的名字比任何怪物更難射穿。",
       sigil: "門",
       focal: "70% 52%",
@@ -3202,7 +3231,7 @@ const SCENES: Record<string, Scene> = {
   },
   s23: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "最後一支箭仍留在弦上，等待你決定王位是否也能成為家。",
       sigil: "箭",
       focal: "78% 48%",
@@ -3317,7 +3346,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce01: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "第一雙踩進陌生沙地的腳停在浪線前，等全船決定勇敢是否必須孤獨。",
       sigil: "疑",
       focal: "11% 41%",
@@ -3358,7 +3387,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce02: {
     art: {
-      file: "departure.png",
+      file: "departure",
       caption: "兩隻手在同一輪黑潮上交接舵柄，星光替尚未相識的人留下空位。",
       sigil: "舵夜",
       focal: "15% 58%",
@@ -3399,7 +3428,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce03: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "最後一杯酒在斷桅影下晃動，年輕水手笑得像屋頂永遠不會抵達地面。",
       sigil: "醉桅",
       focal: "19% 44%",
@@ -3440,7 +3469,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce04: {
     art: {
-      file: "monsters.png",
+      file: "monsters",
       caption: "弓弦一端指向敵人，另一端繫著落水者；弓手必須決定箭首先是武器還是繩索。",
       sigil: "弦",
       focal: "23% 55%",
@@ -3481,7 +3510,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce05: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "副手把一塊停槳木牌放在王的航圖上，反對第一次有了能被全船看見的形狀。",
       sigil: "異",
       focal: "27% 42%",
@@ -3522,7 +3551,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce06: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "傳令者把互相矛盾的命令攤在同一頁，墨水比任何王旗都更難否認。",
       sigil: "墨",
       focal: "32% 59%",
@@ -3563,7 +3592,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce07: {
     art: {
-      file: "islands.png",
+      file: "islands",
       caption: "白蓮藥在兩只傷杯之間冒煙，醫者拒絕先問哪一邊曾經向船投石。",
       sigil: "鹽夢",
       focal: "39% 53%",
@@ -3616,7 +3645,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce08: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "灰眼航士的影子在月下展開梟翼，凡人的名字只剩最後一次被相信的機會。",
       sigil: "梟",
       focal: "44% 57%",
@@ -3657,7 +3686,7 @@ const SCENES: Record<string, Scene> = {
   },
   vi01: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "紅線穿過三道青銅刻度，尚未發生的代價第一次在選擇之前留下重量。",
       sigil: "三衡",
       focal: "58% 51%",
@@ -3697,7 +3726,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce09: {
     art: {
-      file: "agamemnon.png",
+      file: "agamemnon",
       caption: "阿基里斯的長槍橫在年輕人的膝上，槍尖映出被父輩故事省略的每張臉。",
       sigil: "槍",
       focal: "49% 60%",
@@ -3750,7 +3779,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce10: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "白帆披在公主肩上，不像嫁衣，更像一面由她自己決定方向的船旗。",
       sigil: "白帆",
       focal: "53% 47%",
@@ -3791,7 +3820,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce11: {
     art: {
-      file: "pylos-oar.png",
+      file: "pylos-oar",
       caption: "父子各握一支槳，兩道槳痕第一次平行，而不是一前一後追逐同一個名字。",
       sigil: "父子",
       focal: "57% 55%",
@@ -3832,7 +3861,7 @@ const SCENES: Record<string, Scene> = {
   },
   ce12: {
     art: {
-      file: "homecoming.png",
+      file: "homecoming",
       caption: "兩名舵手在同一張礁圖上落筆，墨線於夜潮交會，沒有人急著把手移開。",
       sigil: "雙舵",
       focal: "65% 57%",
@@ -3874,7 +3903,7 @@ const SCENES: Record<string, Scene> = {
   },
   op01: {
     art: {
-      file: "witch-underworld.png",
+      file: "witch-underworld",
       caption: "女巫的禁誓與賽蓮的潮歌纏成一道雙色聲浪，整艘船都在等待誰先領唱。",
       sigil: "合歌",
       focal: "73% 44%",
@@ -3934,7 +3963,7 @@ const SCENES: Record<string, Scene> = {
   },
   op02: {
     art: {
-      file: "proteus-egypt.png",
+      file: "proteus-egypt",
       caption: "先見者的紅線與變形者的綠潮交疊，兩種真相在船首爭奪同一個明日。",
       sigil: "雙兆",
       focal: "79% 55%",
@@ -3994,7 +4023,7 @@ const SCENES: Record<string, Scene> = {
   },
   op03: {
     art: {
-      file: "giant-hunger.png",
+      file: "giant-hunger",
       caption: "獨眼巨人踏進百口食人巨魔的石陣，兩種龐大在船員頭頂撞成一場活著的山崩。",
       sigil: "巨鬥",
       focal: "84% 48%",
@@ -4074,7 +4103,7 @@ const SCENES: Record<string, Scene> = {
   },
   ro01: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "兩只未收的杯在夜哨後仍靠得很近，甲板第一次讓一段故事不必由船長命名。",
       sigil: "愛",
       focal: "89% 56%",
@@ -4130,7 +4159,7 @@ const SCENES: Record<string, Scene> = {
   },
   ro02: {
     art: {
-      file: "crew-rivalry.png",
+      file: "crew-rivalry",
       caption: "兩對相愛者把四盞燈掛在同一根橫桅，船規第一次保護一段不屬於王的未來。",
       sigil: "四燈",
       focal: "76% 52%",
@@ -4168,7 +4197,7 @@ const SCENES: Record<string, Scene> = {
   },
   e1: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "橄欖木仍從婚床下生長，放下的弓讓兩個等待的人重新靠近。",
       sigil: "床",
       focal: "25% 50%",
@@ -4186,7 +4215,7 @@ const SCENES: Record<string, Scene> = {
   },
   e2: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "王座回到原主手中，空曠大廳卻把勝利的回聲放得更冷。",
       sigil: "血",
       focal: "38% 46%",
@@ -4204,7 +4233,7 @@ const SCENES: Record<string, Scene> = {
   },
   e3: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "不老的海岸每天迎來同一道光，歸途則在永恆裡失去方向。",
       sigil: "囚",
       focal: "50% 42%",
@@ -4224,7 +4253,7 @@ const SCENES: Record<string, Scene> = {
   },
   e4: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "浪牆在名字上方合攏，大海替挑戰者留下沒有碑文的墓。",
       sigil: "債",
       focal: "63% 46%",
@@ -4244,7 +4273,7 @@ const SCENES: Record<string, Scene> = {
   },
   e5: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "宮門由倖存者共同推開，新伊薩卡從眾人的證詞裡開始。",
       sigil: "新",
       focal: "75% 50%",
@@ -4262,7 +4291,7 @@ const SCENES: Record<string, Scene> = {
   },
   e6: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "王冠、神諭與弓並排留在空桌上，七道不同筆跡替伊薩卡寫下第一條沒有神授的法律。",
       sigil: "衡",
       focal: "82% 42%",
@@ -4280,7 +4309,7 @@ const SCENES: Record<string, Scene> = {
   },
   e7: {
     art: {
-      file: "endings.png",
+      file: "endings",
       caption: "四盞燈在新桅上並列，沒有王旗的船帶著不同故鄉的人駛向尚未命名的港。",
       sigil: "燈",
       focal: "90% 54%",
@@ -4809,6 +4838,41 @@ function resolveOutcome(choice: StandardChoice, state: GameState): Outcome {
     : choice.outcome;
 }
 
+function upcomingEventArt(state: GameState): Set<EventArtFile> {
+  const current = SCENES[state.sceneId];
+  const upcoming = new Set<EventArtFile>();
+  const addScene = (sceneId: string | undefined) => {
+    const file = sceneId ? SCENES[sceneId]?.art.file : undefined;
+    if (file && file !== current?.art.file) upcoming.add(file);
+  };
+
+  const pendingNext =
+    state.pendingConsequence?.nextSceneId ??
+    state.pendingRecruitment?.nextSceneId;
+  if (pendingNext) {
+    addScene(pendingNext);
+    return upcoming;
+  }
+
+  for (const choice of current?.choices ?? []) {
+    if (choice.visible && !choice.visible(state)) continue;
+    const options =
+      choice.kind === "conflict"
+        ? [choice.left, choice.right]
+        : choice.kind === "dispatch"
+          ? choice.options
+          : [choice];
+    for (const option of options) {
+      try {
+        addScene(resolveOutcome(option, state).next);
+      } catch {
+        // Prefetching is best-effort; the scene still loads its art on arrival.
+      }
+    }
+  }
+  return upcoming;
+}
+
 export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [state, setState] = useState<GameState>(createInitialState);
   const [hydrated, setHydrated] = useState(false);
@@ -4864,6 +4928,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     } catch {
       // The voyage remains playable when storage is unavailable or full.
     }
+    // Same-tab listeners (onboarding guide) sync on this instead of polling.
+    window.dispatchEvent(new Event(VOYAGE_SAVED_EVENT));
   }, [hydrated, state]);
 
   useEffect(() => {
@@ -4874,6 +4940,19 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     state.sceneId,
     state.started,
   ]);
+
+  useEffect(() => {
+    if (!state.started) return;
+    const files = upcomingEventArt(state);
+    if (files.size === 0) return;
+    const run = () => prefetchEventArt(assetBase, files);
+    if ("requestIdleCallback" in window) {
+      const idle = window.requestIdleCallback(run, { timeout: 2500 });
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timer = globalThis.setTimeout(run, 600);
+    return () => globalThis.clearTimeout(timer);
+  }, [assetBase, state]);
 
   const scene = SCENES[state.sceneId];
   const body =
@@ -4925,7 +5004,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     ? ({ "--crew-accent": sceneTrigger.accent } as CSSProperties)
     : undefined;
   const progress = Math.min(100, Math.round((scene.index / 23) * 100));
-  const heroSrc = assetBase + "/images/odyssey-hero.png";
+  const heroSrc = assetBase + "/images/odyssey-hero.webp";
+  const heroSrcSet =
+    assetBase + "/images/odyssey-hero-960.webp 960w, " + heroSrc + " 1881w";
+  const eventArt = eventArtPaths(assetBase, scene.art.file);
 
   function beginVoyage() {
     setState({ ...createInitialState(), started: true });
@@ -5046,8 +5128,17 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   }
 
   return (
-    <main className="odyssey" style={rootStyle}>
-      <img className="odyssey__backdrop" src={heroSrc} alt="" />
+    <main className={"odyssey" + (state.started ? " odyssey--voyage" : "")} style={rootStyle}>
+      <img
+        className="odyssey__backdrop"
+        src={heroSrc}
+        srcSet={heroSrcSet}
+        sizes="100vw"
+        width={1881}
+        height={836}
+        fetchPriority="high"
+        alt=""
+      />
       <div className="odyssey__veil" aria-hidden="true" />
       <div className="odyssey__grain" aria-hidden="true" />
 
@@ -5123,6 +5214,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </button>
             </div>
           </header>
+
+          <StatHud voyage={state} />
 
           <aside
             className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
@@ -5332,7 +5425,12 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
             <figure className="event-art">
               <img
-                src={assetBase + "/images/events/" + scene.art.file}
+                src={eventArt.src}
+                srcSet={eventArt.srcSet}
+                sizes={EVENT_ART_SIZES}
+                width={1600}
+                height={900}
+                decoding="async"
                 alt=""
                 style={{ objectPosition: scene.art.focal }}
               />

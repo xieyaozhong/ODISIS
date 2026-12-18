@@ -11,6 +11,7 @@
   --danger: #b55d4d;
   --line: rgba(238, 232, 219, 0.17);
   --panel: rgba(9, 12, 15, 0.78);
+  --hud-height: 64px;
 }
 
 * {
@@ -830,7 +831,7 @@ h1:focus-visible {
 
 .story-card {
   position: absolute;
-  top: 102px;
+  top: calc(102px + var(--hud-height) + 10px);
   right: 32px;
   bottom: 32px;
   display: flex;
@@ -2545,11 +2546,18 @@ h1:focus-visible {
 
 @media (max-width: 1040px) {
   .odyssey {
-    overflow: auto;
+    /* clip (not auto) so the window stays the scroller and the stat HUD can stick */
+    overflow: visible;
+    overflow-x: clip;
   }
 
   .odyssey__backdrop {
     object-position: 38% center;
+  }
+
+  /* The story card covers the sea here; stop re-blurring it every frame. */
+  .odyssey--voyage .odyssey__backdrop {
+    animation-play-state: paused;
   }
 
   .voyage {
@@ -2656,7 +2664,8 @@ h1:focus-visible {
   }
 
   .voyage {
-    padding: 0;
+    /* leave room so the floating 航海教學 button never covers the last choice */
+    padding: 0 0 56px;
   }
 
   .voyage__header {
@@ -3028,7 +3037,7 @@ h1:focus-visible {
 
 @media (max-height: 720px) and (min-width: 1041px) {
   .story-card {
-    top: 92px;
+    top: calc(92px + var(--hud-height) + 8px);
     bottom: 22px;
   }
 
