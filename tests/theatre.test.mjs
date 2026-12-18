@@ -139,3 +139,27 @@ test("cutscenes play on the scene's own image, with a toggle and replay", () => 
   assert.match(component, /重播/);
   assert.match(component, /prefers-reduced-motion: reduce/);
 });
+
+test("the sea's answer rises where the page is looking", () => {
+  for (const { id, art, focal } of SCENE_ART) {
+    if (art === "endings" || ART_MAPS[art].sea.length === 0) continue;
+    const cut = buildCutscene({ sceneId: id, artGroup: art, focal, choiceLabel: "……", statChanges: { wrath: 2 } });
+    const trident = cut.beats.find((beat) => beat.fx === "trident");
+    assert.ok(trident, id);
+    const crop = coverCrop(860, 330, parseFocal(focal));
+    assert.ok(trident.x >= crop.x - 60 && trident.x <= crop.x + crop.width + 60, `${id} trident in view`);
+    assert.ok(trident.y + trident.r * 0.2 - trident.r * 1.7 - trident.r * 0.24 > 0, `${id} prongs inside the painting`);
+  }
+});
+
+test("the painting is graded exactly like the page's CSS filter", async () => {
+  const { gradePixels } = await import("../components/theatre/grade.ts");
+  const pixels = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 200, 80, 40, 255]);
+  gradePixels(pixels);
+  // white: contrast 1.08 clamps to 1, then brightness 0.86
+  assert.deepEqual([...pixels.slice(0, 4)], [219, 219, 219, 255]);
+  // black: contrast pulls it below 0 → 0
+  assert.deepEqual([...pixels.slice(4, 8)], [0, 0, 0, 255]);
+  // a warm colour loses some saturation but keeps its hue order
+  assert.ok(pixels[8] > pixels[9] && pixels[9] > pixels[10]);
+});

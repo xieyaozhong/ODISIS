@@ -400,16 +400,30 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
   const scale = spot.figureH / 84;
   const stats = input.statChanges ?? {};
   const seaRect = map.sea[0];
-  const seaMid = seaRect ? { x: (seaRect[0] + seaRect[2]) / 2, y: seaRect[1] + 40 } : { x: 1200, y: 560 };
+  // The sea nearest the action, so the god's answer lands where the page is looking.
+  const seaMid = seaRect
+    ? {
+        x: Math.min(seaRect[2] - 100, Math.max(seaRect[0] + 100, (hero.x + spot.other.x) / 2)),
+        y: seaRect[1] + 40,
+      }
+    : { x: 1200, y: 560 };
   const bolt = map.lightning?.[0] ?? { x: (map.sky[0] + map.sky[2]) * 0.55, y: map.sky[3] };
 
   if ((stats.wrath ?? 0) > 0) {
+    const far = map.lightning?.[1] ?? { x: map.sky[0] + (map.sky[2] - map.sky[0]) * 0.2, y: map.sky[3] };
     beats.push(
       { t: start, dur: 1.6, fx: "swell", amp: 1.6 + (stats.wrath ?? 0) * 0.7 },
       { t: start + 0.25, dur: 0.4, fx: "lightning", x: bolt.x, y: bolt.y },
       { t: start + 0.25, dur: 0.3, fx: "flash", color: "#dfe9f0" },
+      // the sky stays heavy, and the god strikes again further off
+      { t: start + 0.3, dur: 1.8, fx: "tint", color: "rgba(8, 16, 26, 1)", to: 0.16 + (stats.wrath ?? 0) * 0.05 },
+      { t: start + 1.3, dur: 0.35, fx: "lightning", x: far.x, y: far.y },
     );
-    if ((stats.wrath ?? 0) >= 2) beats.push({ t: start + 0.35, dur: 1.6, fx: "trident", x: seaMid.x, y: seaMid.y, r: 300 });
+    if ((stats.wrath ?? 0) >= 2) {
+      // sized so its prongs stay inside the painting
+      const size = Math.min(260, Math.max(140, (seaMid.y + 40) / 2.1));
+      beats.push({ t: start + 0.35, dur: 1.6, fx: "trident", x: seaMid.x, y: seaMid.y, r: size });
+    }
   } else if ((stats.wrath ?? 0) < 0) {
     beats.push({ t: start, dur: 1.6, fx: "swell", amp: 0.5 });
     const moon = map.moons[0];

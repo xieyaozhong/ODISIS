@@ -175,7 +175,7 @@ function drawShip(ctx: Ctx, actor: ActorFrame, clock: number) {
 }
 
 function drawBadge(ctx: Ctx, x: number, y: number, r: number, text: string, color: string) {
-  ctx.fillStyle = "rgba(5,7,8,0.85)";
+  ctx.fillStyle = "rgba(5,7,8,0.62)";
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -437,8 +437,9 @@ function drawActor(ctx: Ctx, actor: ActorFrame, scene: Scene) {
     paintedFigure(ctx, actor.x, actor.y, height, dir, kind, pose, walk, "#05080a", scene.cutscene.map.rim);
   }
   if (actor.sigil && actor.alpha > 0.4) {
-    const r = Math.max(14, height * 0.1);
-    drawBadge(ctx, actor.x, actor.y - height * 1.28 - r * 0.4, r, actor.sigil, actor.tone ?? GOLD);
+    const r = Math.max(11, height * 0.075);
+    ctx.globalAlpha = actor.alpha * 0.9;
+    drawBadge(ctx, actor.x, actor.y - height * 1.3 - r * 0.2, r, actor.sigil, actor.tone ?? GOLD);
   }
   ctx.restore();
 }
@@ -552,53 +553,101 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
       }
       break;
     case "stars": {
-      const [x0, y0, x1, y1] = map.sky;
+      const [sx0, sy0, sx1, sy1] = map.sky;
+      const insetX = (sx1 - sx0) * 0.1;
+      const insetY = (sy1 - sy0) * 0.16;
+      const [x0, y0, x1, y1] = [sx0 + insetX, sy0 + insetY, sx1 - insetX, sy1 - insetY];
       const random = seeded(11 + (beat.n ?? 6));
       const count = Math.min(16, beat.n ?? 6);
       const points = Array.from({ length: count }, () => ({ x: x0 + random() * (x1 - x0), y: y0 + random() * (y1 - y0) }));
       points.sort((a, b) => a.x - b.x);
-      const shown = Math.min(count, Math.floor(ease("out", Math.min(1, p)) * count + 1));
+      // the line reaches each star in turn
+      const reach = ease("out", Math.min(1, p)) * (count - 1);
       let dim = 1;
       for (const other of cutscene.beats) {
         if (other.fx === "dimStars" && t >= other.t) dim = Math.min(dim, 1 - ease("out", Math.min(1, progress(other, t))));
       }
       ctx.globalAlpha = dim;
-      ctx.strokeStyle = "rgba(244, 214, 152, 0.6)";
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "rgba(244, 214, 152, 0.55)";
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      for (let index = 1; index < shown; index += 1) {
-        ctx.moveTo(points[index - 1].x, points[index - 1].y);
-        ctx.lineTo(points[index].x, points[index].y);
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let index = 1; index < count && index - 1 < reach; index += 1) {
+        const k = Math.min(1, reach - (index - 1));
+        ctx.lineTo(points[index - 1].x + (points[index].x - points[index - 1].x) * k, points[index - 1].y + (points[index].y - points[index - 1].y) * k);
       }
       ctx.stroke();
-      for (let index = 0; index < shown; index += 1) {
-        glow(ctx, points[index].x, points[index].y, 26, "rgba(255, 230, 170, 0.95)", 0.8 + 0.2 * Math.sin(clock * 3 + index));
-        ctx.fillStyle = "#fff0c8";
-        ctx.fillRect(points[index].x - 3, points[index].y - 3, 6, 6);
+      for (let index = 0; index < count && index <= reach + 0.001; index += 1) {
+        const twinkle = 0.75 + 0.25 * Math.sin(clock * 3 + index * 1.7);
+        const point = points[index];
+        glow(ctx, point.x, point.y, 30, "rgba(255, 230, 170, 0.95)", 0.8 * twinkle);
+        ctx.strokeStyle = `rgba(255, 244, 214, ${0.9 * twinkle})`;
+        ctx.lineWidth = 1.6;
+        const spike = 9 * twinkle;
+        ctx.beginPath();
+        ctx.moveTo(point.x - spike, point.y);
+        ctx.lineTo(point.x + spike, point.y);
+        ctx.moveTo(point.x, point.y - spike);
+        ctx.lineTo(point.x, point.y + spike);
+        ctx.stroke();
+        ctx.fillStyle = "#fff3d4";
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
       break;
     }
     case "dimStars": {
-      // The painted sky itself darkens a little.
-      const [x0, y0, x1, y1] = map.sky;
-      ctx.fillStyle = `rgba(3, 6, 8, ${0.3 * ease("out", Math.min(1, p))})`;
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // The painted sky itself darkens, fading out toward the horizon.
+      const bottom = map.sky[3] + 120;
+      const shade = ctx.createLinearGradient(0, 0, 0, bottom);
+      shade.addColorStop(0, `rgba(3, 6, 8, ${0.4 * ease("out", Math.min(1, p))})`);
+      shade.addColorStop(1, "rgba(3, 6, 8, 0)");
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, ART_WIDTH, bottom);
       break;
     }
     case "lanterns": {
+      // Paper sky lanterns: lit from inside, swaying as they climb, fading high up.
       const random = seeded(Math.round(x + beat.t * 10));
+      const size = Math.max(12, r * 0.085);
       for (let index = 0; index < (beat.n ?? 5); index += 1) {
         const lane = (random() - 0.5) * r * 2;
-        const lift = 60 + random() * 40;
-        const local = t - beat.t - index * 0.14;
+        const lift = size * (4 + random() * 2.5);
+        const phase = random() * Math.PI * 2;
+        const local = t - beat.t - index * 0.16;
         if (local <= 0) continue;
-        const lx = x + lane + Math.sin(clock * 0.9 + index) * 14;
-        const ly = y - local * lift;
-        if (ly < -40) continue;
-        glow(ctx, lx, ly, 46, "rgba(255, 180, 100, 0.95)", 0.85);
-        ctx.fillStyle = "#f8c780";
-        ctx.fillRect(lx - 7, ly - 9, 14, 18);
+        const sway = Math.sin(clock * 0.9 + phase) * size * 0.8;
+        const lx = x + lane + sway;
+        const ly = y - local * lift - size;
+        const fadeIn = Math.min(1, local / 0.5);
+        const fadeOut = Math.max(0, Math.min(1, (ly + size * 4) / (size * 8)));
+        const alpha = fadeIn * fadeOut;
+        if (alpha <= 0.01) continue;
+        const flicker = 0.85 + 0.15 * Math.sin(clock * 11 + phase);
+        glow(ctx, lx, ly, size * 3.2, "rgba(255, 170, 90, 0.9)", 0.55 * alpha * flicker);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(lx, ly);
+        ctx.rotate(Math.sin(clock * 0.9 + phase) * 0.12);
+        const body = ctx.createLinearGradient(0, -size, 0, size);
+        body.addColorStop(0, "#ffdca0");
+        body.addColorStop(0.7, "#f6a75a");
+        body.addColorStop(1, "#c8692e");
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.55, -size);
+        ctx.lineTo(size * 0.55, -size);
+        ctx.quadraticCurveTo(size * 0.62, 0, size * 0.42, size);
+        ctx.lineTo(-size * 0.42, size);
+        ctx.quadraticCurveTo(-size * 0.62, 0, -size * 0.55, -size);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 246, 220, 0.95)";
+        ctx.beginPath();
+        ctx.ellipse(0, size * 0.72, size * 0.16, size * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
       break;
     }
@@ -643,19 +692,22 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
       }
       break;
     case "stream": {
+      // The water slides past: faint glints on open water, never across the hull.
       const sea = map.sea[0];
       if (!sea || p > 1.3) break;
+      const spot = cutscene.spot;
       const random = seeded(77);
-      ctx.strokeStyle = "rgba(220, 236, 240, 0.35)";
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "rgba(220, 236, 240, 0.2)";
+      ctx.lineWidth = 2;
       for (let index = 0; index < 22; index += 1) {
-        const sy = sea[1] + random() * (sea[3] - sea[1]);
+        const sy = sea[1] + 20 + random() * (sea[3] - sea[1] - 20);
         const start = random() * ART_WIDTH;
         const sx = (((start + (t - beat.t) * 700 * (beat.dir ?? -1)) % ART_WIDTH) + ART_WIDTH) % ART_WIDTH;
-        ctx.globalAlpha = Math.min(1, (1.3 - p) * 2) * 0.7;
+        if (Math.abs(sx - spot.hero.x) < spot.figureH * 1.6 && sy < spot.ground + spot.figureH * 0.8) continue;
+        ctx.globalAlpha = Math.min(1, (1.3 - p) * 2);
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + 90, sy);
+        ctx.quadraticCurveTo(sx + 30, sy - 3, sx + 60, sy);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -711,7 +763,7 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
     case "trident": {
       // Poseidon's trident rising out of the water, ghostly and lit from within.
       const rise = ease("out", Math.min(1, p));
-      const alpha = Math.min(0.6, rise * 0.6) * (p > 1 ? Math.max(0.3, 1 - (p - 1) * 0.8) : 1);
+      const alpha = Math.min(0.6, rise * 0.6) * (p > 1 ? Math.max(0, 1 - (p - 1) * 0.9) : 1);
       if (alpha <= 0) break;
       const height = r * 1.7;
       const base = y + r * 0.2;
@@ -902,7 +954,7 @@ export type RenderOptions = {
   /** Canvas size in device pixels. */
   width: number;
   height: number;
-  /** The scene's painting (the page's own <img>). */
+  /** The scene's painting, graded like the page's own <img>. */
   image: CanvasImageSource | null;
   /** Slow camera push-in (off for reduced motion). */
   move: boolean;
@@ -918,16 +970,18 @@ export function renderCutscene(ctx: Ctx, cutscene: Cutscene, t: number, clock: n
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#05080a";
-  ctx.fillRect(0, 0, options.width, options.height);
+  // Until the painting is ready, the page's own <img> shows through.
+  if (options.image) {
+    ctx.fillStyle = "#05080a";
+    ctx.fillRect(0, 0, options.width, options.height);
+  } else {
+    ctx.clearRect(0, 0, options.width, options.height);
+  }
   const jitterX = shake ? Math.sin(t * 90) * shake : 0;
   const jitterY = shake ? Math.cos(t * 70) * shake * 0.6 : 0;
   ctx.setTransform(camera.scale, 0, 0, camera.scale, (jitterX - camera.x) * camera.scale, (jitterY - camera.y) * camera.scale);
-  if (options.image) {
-    ctx.filter = "saturate(0.8) contrast(1.06) brightness(0.88)";
-    ctx.drawImage(options.image, 0, 0, ART_WIDTH, ART_HEIGHT);
-    ctx.filter = "none";
-  }
+  // The painting arrives already graded like the page's <img> (see grade.ts).
+  if (options.image) ctx.drawImage(options.image, 0, 0, ART_WIDTH, ART_HEIGHT);
   drawLiving(ctx, scene);
   for (const beat of cutscene.beats) if (UNDER_FX.has(beat.fx)) drawEffect(ctx, beat, scene);
   for (const actor of actorsAt(cutscene, t)) if (actor.alpha > 0.01) drawActor(ctx, actor, scene);

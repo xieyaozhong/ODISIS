@@ -2,8 +2,11 @@
 
 import { type RefObject, useEffect, useRef } from "react";
 
+import { gradedPainting } from "./grade.ts";
 import type { Beat, Cutscene } from "./theatre-core.ts";
 import { renderCutscene } from "./theatre-draw.ts";
+
+const IDLE_SECONDS = 20;
 
 type Props = {
   cutscene: Cutscene;
@@ -42,15 +45,16 @@ export function Theatre({ cutscene, imageRef, playKey, animate, onDone, onCue }:
     };
     resize();
 
-    const painting = () => {
-      const image = imageRef.current;
-      return image && image.complete && image.naturalWidth > 0 ? image : null;
+    let painting: CanvasImageSource | null = null;
+    const paintingNow = () => {
+      if (!painting && imageRef.current) painting = gradedPainting(imageRef.current);
+      return painting;
     };
     const paint = (t: number, clock: number) => {
       renderCutscene(context, cutscene, t, clock, {
         width: canvas.width,
         height: canvas.height,
-        image: painting(),
+        image: paintingNow(),
         move: animate,
       });
     };
@@ -72,7 +76,11 @@ export function Theatre({ cutscene, imageRef, playKey, animate, onDone, onCue }:
       };
     }
 
-    const observer = new ResizeObserver(resize);
+    let resting = false;
+    const observer = new ResizeObserver(() => {
+      resize();
+      if (resting) paint(cutscene.duration, cutscene.duration + IDLE_SECONDS);
+    });
     observer.observe(canvas);
     let visible = true;
     const intersection = new IntersectionObserver((entries) => {
@@ -109,6 +117,13 @@ export function Theatre({ cutscene, imageRef, playKey, animate, onDone, onCue }:
         doneRef.current?.();
       }
       // After the timeline ends, idle at ~15 fps, and not at all when off-screen.
+      // After a while the tableau holds still to spare the battery.
+      if (finished && elapsed > cutscene.duration + IDLE_SECONDS) {
+        resting = true;
+        paint(cutscene.duration, cutscene.duration + IDLE_SECONDS);
+        cancelAnimationFrame(frame);
+        return;
+      }
       if (finished && (!visible || now - lastPaint < 66)) return;
       lastPaint = now;
       paint(t, elapsed);

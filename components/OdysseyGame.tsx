@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- GitHub Pages needs a base-path-prefixed static asset. */
 
 import {
+  type ComponentType,
   type CSSProperties,
   lazy,
   Suspense,
@@ -113,13 +114,46 @@ function cutsceneCue(beat: Beat) {
   }
 }
 
-const TrialOverlay = lazy(() =>
-  import("./trials/TrialOverlay").then((module) => ({ default: module.TrialOverlay })),
-);
-const Theatre = lazy(() => import("./theatre/Theatre").then((module) => ({ default: module.Theatre })));
-const CodexDialog = lazy(() =>
-  import("./CodexDialog").then((module) => ({ default: module.CodexDialog })),
-);
+/**
+ * A code-split component that can be fetched ahead of time. Once preloaded,
+ * React.lazy gets an already-settled thenable and renders on the spot —
+ * otherwise each first reveal behind <Suspense> is held back by ~300 ms,
+ * which made the cutscene and the dialogs feel late.
+ */
+function preloadable<P extends object>(load: () => Promise<ComponentType<P>>) {
+  let ready: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  const preload = () =>
+    (pending ??= load().then((component) => {
+      ready = component;
+      return component;
+    }));
+  const Component = lazy(() => {
+    if (ready) {
+      const loaded = { default: ready };
+      const settled = { then: (resolve: (value: typeof loaded) => void) => resolve(loaded) };
+      return settled as unknown as Promise<typeof loaded>;
+    }
+    return preload().then((component) => ({ default: component }));
+  });
+  return { Component, preload };
+}
+
+const theatreView = preloadable(() => import("./theatre/Theatre").then((module) => module.Theatre));
+const trialView = preloadable(() => import("./trials/TrialOverlay").then((module) => module.TrialOverlay));
+const codexView = preloadable(() => import("./CodexDialog").then((module) => module.CodexDialog));
+const Theatre = theatreView.Component;
+const TrialOverlay = trialView.Component;
+const CodexDialog = codexView.Component;
+
+function whenIdle(run: () => void, timeout: number) {
+  if (typeof window.requestIdleCallback === "function") {
+    const idle = window.requestIdleCallback(run, { timeout });
+    return () => window.cancelIdleCallback(idle);
+  }
+  const timer = globalThis.setTimeout(run, Math.min(timeout, 1200));
+  return () => globalThis.clearTimeout(timer);
+}
 
 type CodexTab = "endings" | "crew" | "trials" | "guide";
 
@@ -5142,6 +5176,42 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     const timer = globalThis.setTimeout(run, 600);
     return () => globalThis.clearTimeout(timer);
   }, [assetBase, state]);
+
+  // Fetch the split-off views once the page has settled, so the first
+  // cutscene, trial and codex open instantly.
+  useEffect(
+    () =>
+      whenIdle(() => {
+        void codexView.preload();
+        void theatreView.preload();
+        void trialView.preload();
+      }, 4000),
+    [],
+  );
+
+  // Have the cutscene ready before the player chooses: grade this scene's
+  // painting while the page is idle.
+  useEffect(() => {
+    const image = artImageRef.current;
+    if (!state.started || !theatreOn || !image) return;
+    let cancelled = false;
+    let cancelIdle: (() => void) | undefined;
+    const prepare = () => {
+      void import("./theatre/grade").then(({ gradedPainting }) => {
+        if (!cancelled && artImageRef.current === image) gradedPainting(image);
+      });
+    };
+    const start = () => {
+      cancelIdle = whenIdle(prepare, 3000);
+    };
+    if (image.complete) start();
+    else image.addEventListener("load", start, { once: true });
+    return () => {
+      cancelled = true;
+      image.removeEventListener("load", start);
+      cancelIdle?.();
+    };
+  }, [state.started, state.sceneId, theatreOn]);
 
   const scene = SCENES[state.sceneId];
   const body =
