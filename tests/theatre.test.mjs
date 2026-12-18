@@ -1,33 +1,20 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import {
-  actorsAt,
-  buildCutscene,
-  buildEnding,
-  ENDING_IDS,
-  motifsFor,
-  STAGE_HEIGHT,
-  STAGE_WIDTH,
-  stagingFor,
-} from "../components/theatre/theatre-core.ts";
+import { ART_HEIGHT, ART_MAPS, ART_WIDTH, coverCrop, parseFocal, spotFor } from "../components/theatre/art-maps.ts";
+import { actorsAt, buildCutscene, buildEnding, ENDING_IDS, motifsFor } from "../components/theatre/theatre-core.ts";
 
-const GROUPS = [
-  "departure",
-  "agamemnon",
-  "crew-rivalry",
-  "islands",
-  "monsters",
-  "giant-hunger",
-  "proteus-egypt",
-  "witch-underworld",
-  "sirens-storm",
-  "pylos-oar",
-  "homecoming",
-  "endings",
-];
+const component = await readFile(new URL("../components/OdysseyGame.tsx", import.meta.url), "utf8");
+// Every scene's painting and focal point, straight from the scene data.
+const SCENE_ART = [...component.matchAll(/\n {2}([a-z]+\d+): \{[\s\S]*?art: \{\s*file: "([a-z-]+)",[\s\S]*?focal: "([^"]+)"/g)].map(
+  ([, id, art, focal]) => ({ id, art, focal }),
+);
 
-test("the choice's own words decide the action on stage", () => {
+const inside = (point, rect, margin = 0) =>
+  point.x >= rect.x - margin && point.x <= rect.x + rect.width + margin && point.y >= rect.y - margin && point.y <= rect.y + rect.height + margin;
+
+test("the choice's own words decide the action", () => {
   assert.deepEqual(motifsFor("一箭穿過十二斧，公開身分"), ["arrow", "speech"]);
   assert.equal(motifsFor("讓船員塞耳，將自己綁上桅杆")[0], "bind");
   assert.equal(motifsFor("燒掉花田，把人拖回船上")[0], "fire");
@@ -36,78 +23,117 @@ test("the choice's own words decide the action on stage", () => {
   assert.deepEqual(motifsFor("……"), ["gather"]);
 });
 
-test("every staging keeps its cast on the stage", () => {
-  for (const group of GROUPS) {
-    for (const scene of ["x", "s01", "s04", "s05", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s21", "s22", "s23", "ro01"]) {
-      const staging = stagingFor(scene, group);
-      assert.ok(staging.cast.some((actor) => actor.id === staging.hero), `${scene}/${group} has its hero`);
-      for (const actor of staging.cast) {
-        assert.ok(actor.x > -60 && actor.x < STAGE_WIDTH + 60, `${scene} ${actor.id} x`);
-        assert.ok(actor.y > 0 && actor.y <= STAGE_HEIGHT, `${scene} ${actor.id} y`);
-      }
+test("the stage is the page's own crop of the painting", () => {
+  // object-fit: cover with object-position 50% 44% on a wide frame
+  assert.deepEqual(coverCrop(800, 300, parseFocal("50% 44%")), { x: 0, y: 132, width: 1600, height: 600 });
+  // a phone frame crops the sides, following the focal x
+  const phone = coverCrop(360, 250, parseFocal("90% 54%"));
+  assert.equal(Math.round(phone.width), 1296);
+  assert.equal(Math.round(phone.x), Math.round((1600 - 1296) * 0.9));
+  assert.equal(phone.height, 900);
+});
+
+test("every painting's anchors sit inside the painting", () => {
+  const within = (x, y) => x >= 0 && x <= ART_WIDTH && y >= 0 && y <= ART_HEIGHT;
+  for (const [art, map] of Object.entries(ART_MAPS)) {
+    assert.ok(map.spots.length > 0, art);
+    for (const spot of map.spots) {
+      assert.ok(within(spot.hero.x, spot.hero.y), `${art} hero`);
+      assert.ok(within(spot.other.x, spot.other.y), `${art} other`);
+      assert.ok(spot.ground > 0 && spot.ground <= ART_HEIGHT, `${art} ground`);
+      assert.ok(spot.figureH >= 60 && spot.figureH <= 520, `${art} figure height`);
+      for (const x of spot.stand) assert.ok(within(x, spot.ground), `${art} stand ${x}`);
+    }
+    for (const [x, y] of map.fires) assert.ok(within(x, y), `${art} fire`);
+    for (const [x0, y0, x1, y1] of [map.sky, ...map.sea]) assert.ok(within(x0, y0) && within(x1, y1) && x1 > x0 && y1 > y0, art);
+  }
+});
+
+test("every scene's action happens where the page is looking, on desktop and phone", () => {
+  assert.ok(SCENE_ART.length >= 60, `found ${SCENE_ART.length} scenes`);
+  for (const { id, art, focal } of SCENE_ART) {
+    assert.ok(ART_MAPS[art], `${id} has an anchor map for ${art}`);
+    const spot = spotFor(art, parseFocal(focal).x);
+    for (const [width, height] of [
+      [860, 330],
+      [360, 250],
+    ]) {
+      const crop = coverCrop(width, height, parseFocal(focal));
+      assert.ok(inside(spot.hero, crop, 40), `${id} hero visible at ${width}×${height}`);
     }
   }
 });
 
-test("outcomes appear on stage: falls, arrivals, cargo, the angry sea", () => {
+test("outcomes play on the painting: arrivals, the fallen, cargo, the angry sea", () => {
   const cut = buildCutscene({
     sceneId: "s04",
     artGroup: "monsters",
+    focal: "50% 44%",
     choiceLabel: "灌醉他，自稱「無人」",
     statChanges: { wit: 2, wrath: 2, hearts: -1 },
     fleetEvents: [
-      { type: "crew-lost", text: "x" },
+      { type: "crew-lost", text: "x", crewId: "polites" },
       { type: "crew-joined", text: "x", crewId: "polyphemus" },
       { type: "item-out", text: "伊斯馬洛斯黑酒已消耗" },
     ],
     backlash: true,
   });
   const fx = new Set(cut.beats.map((beat) => beat.fx));
-  for (const expected of ["sigil", "fall", "ghosts", "stars", "lightning", "trident", "swell", "shatter", "flash", "tint"]) {
+  for (const expected of ["stars", "lightning", "trident", "swell", "shatter", "flash", "tint", "burst"]) {
     assert.ok(fx.has(expected), `has ${expected}`);
   }
+  // the stake lands in the painted Cyclops's eye
+  assert.ok(cut.beats.some((beat) => beat.fx === "burst" && beat.x === 607 && beat.y === 157));
   assert.ok(cut.beats.some((beat) => beat.fx === "shatter" && beat.text === "酒"), "the wine's own sigil breaks");
   assert.ok(cut.duration > 2 && cut.duration <= 5.2);
-  const final = actorsAt(cut, cut.duration);
-  assert.ok(final.some((actor) => actor.id === "joined-0" && actor.kind === "giant"), "Polyphemus walks on");
-  assert.ok(final.some((actor) => actor.pose === "fallen"), "a crewman has fallen");
-  for (const actor of final) {
-    assert.ok(Number.isFinite(actor.x) && Number.isFinite(actor.y) && Number.isFinite(actor.alpha));
+  for (const beat of cut.beats) {
+    for (const value of [beat.x, beat.x2]) if (value !== undefined) assert.ok(value > -300 && value < ART_WIDTH + 300, `${beat.fx} x`);
+    for (const value of [beat.y, beat.y2]) if (value !== undefined) assert.ok(value > -300 && value < ART_HEIGHT + 300, `${beat.fx} y`);
   }
+  const final = actorsAt(cut, cut.duration);
+  const giant = final.find((actor) => actor.id === "joined-0");
+  assert.ok(giant && giant.kind === "giant" && giant.alpha === 1, "Polyphemus walks on");
+  assert.equal(giant.y, cut.spot.ground, "and stands on the painted ground");
+  const soul = final.find((actor) => actor.kind === "soul");
+  assert.ok(soul && soul.alpha === 0 && soul.y < cut.spot.ground, "the fallen rise and fade");
 });
 
-test("boarding at sea happens on deck, not in the air", () => {
+test("newcomers board on the painted deck at the painted scale", () => {
   const cut = buildCutscene({
-    sceneId: "ag01",
-    artGroup: "agamemnon",
+    sceneId: "s01",
+    artGroup: "departure",
+    focal: "50% 48%",
     choiceLabel: "讓灰眼航士以門忒斯之名加入黑船",
     fleetEvents: [{ type: "crew-joined", text: "x", crewId: "mentes" }],
   });
-  const ship = cut.staging.cast.find((actor) => actor.id === "ship");
   const newcomer = actorsAt(cut, cut.duration).find((actor) => actor.id === "joined-0");
-  assert.ok(newcomer && ship);
-  assert.ok(Math.abs(newcomer.y - (ship.y - 14)) < 1);
+  assert.ok(newcomer);
+  assert.equal(newcomer.y, cut.spot.ground);
+  assert.equal(newcomer.x, cut.spot.stand[0]);
   assert.equal(newcomer.alpha, 1);
+  assert.ok(Math.abs((newcomer.scale ?? 1) * 84 - cut.spot.figureH) < 1);
 });
 
-test("all seven endings have their own finale", () => {
-  const keys = new Set();
+test("all seven endings have their own finale on the endings panorama", () => {
+  const signatures = new Set();
   for (const id of ENDING_IDS) {
     const cut = buildEnding(id);
     assert.ok(cut, id);
+    assert.equal(cut.art, "endings");
     assert.ok(cut.duration >= 4 && cut.duration <= 9, `${id} length ${cut.duration}`);
-    keys.add(cut.staging.setting + cut.beats.length);
+    signatures.add(cut.beats.map((beat) => beat.fx).join());
   }
-  assert.equal(keys.size, 7);
+  assert.equal(signatures.size, 7);
   assert.equal(buildEnding("nope"), null);
 });
 
-test("cutscenes are wired into the scene frame with a toggle and replay", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const component = await readFile(new URL("../components/OdysseyGame.tsx", import.meta.url), "utf8");
+test("cutscenes play on the scene's own image, with a toggle and replay", () => {
   assert.match(component, /buildCutscene\(\{/);
+  assert.match(component, /focal: from\?\.art\.focal/);
   assert.match(component, /choiceLabel: pending\.choiceLabel/);
-  assert.match(component, /buildEnding\(state\.sceneId\)/);
+  assert.match(component, /buildEnding\(state\.sceneId, current\.art\.focal\)/);
+  assert.match(component, /ref=\{artImageRef\}/);
+  assert.match(component, /imageRef=\{artImageRef\}/);
   assert.match(component, /odisis-theatre-v1/);
   assert.match(component, /演出：\{theatreOn \? "開" : "關"\}/);
   assert.match(component, /重播/);

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
-import { type Beat, type Cutscene, STAGE_HEIGHT, STAGE_WIDTH } from "./theatre-core.ts";
+import type { Beat, Cutscene } from "./theatre-core.ts";
 import { renderCutscene } from "./theatre-draw.ts";
 
 type Props = {
   cutscene: Cutscene;
+  /** The scene's own painting, already on the page. The cutscene plays on it. */
+  imageRef: RefObject<HTMLImageElement | null>;
   /** Changing this replays the cutscene from the start. */
   playKey: string;
   /** False: draw the final tableau only (reduced motion). */
@@ -16,8 +18,8 @@ type Props = {
   onCue?: (beat: Beat) => void;
 };
 
-/** Plays a paper-theatre cutscene, then keeps the final tableau gently alive. */
-export function Theatre({ cutscene, playKey, animate, onDone, onCue }: Props) {
+/** Plays a cutscene on the scene's painting, then keeps the final tableau gently alive. */
+export function Theatre({ cutscene, imageRef, playKey, animate, onDone, onCue }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const doneRef = useRef(onDone);
   const cueRef = useRef(onCue);
@@ -32,39 +34,42 @@ export function Theatre({ cutscene, playKey, animate, onDone, onCue }: Props) {
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
-    let view = { scale: 1, x: 0, y: 0 };
     const resize = () => {
       const box = canvas.getBoundingClientRect();
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.max(1, Math.round(box.width * ratio));
       canvas.height = Math.max(1, Math.round(box.height * ratio));
-      // cover: fill the frame, cropping the stage edges if needed
-      const scale = Math.max(canvas.width / STAGE_WIDTH, canvas.height / STAGE_HEIGHT);
-      view = {
-        scale,
-        x: (canvas.width - STAGE_WIDTH * scale) / 2,
-        y: (canvas.height - STAGE_HEIGHT * scale) / 2,
-      };
     };
     resize();
 
+    const painting = () => {
+      const image = imageRef.current;
+      return image && image.complete && image.naturalWidth > 0 ? image : null;
+    };
     const paint = (t: number, clock: number) => {
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.fillStyle = "#05080a";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-      renderCutscene(context, cutscene, t, clock);
+      renderCutscene(context, cutscene, t, clock, {
+        width: canvas.width,
+        height: canvas.height,
+        image: painting(),
+        move: animate,
+      });
     };
 
     if (!animate) {
-      paint(cutscene.duration, cutscene.duration);
+      const still = () => paint(cutscene.duration, cutscene.duration);
+      still();
       const observer = new ResizeObserver(() => {
         resize();
-        paint(cutscene.duration, cutscene.duration);
+        still();
       });
       observer.observe(canvas);
+      const image = imageRef.current;
+      image?.addEventListener("load", still);
       doneRef.current?.();
-      return () => observer.disconnect();
+      return () => {
+        observer.disconnect();
+        image?.removeEventListener("load", still);
+      };
     }
 
     const observer = new ResizeObserver(resize);
@@ -116,7 +121,7 @@ export function Theatre({ cutscene, playKey, animate, onDone, onCue }: Props) {
       intersection.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [animate, cutscene, playKey]);
+  }, [animate, cutscene, imageRef, playKey]);
 
   return <canvas ref={canvasRef} className="theatre-canvas" role="img" aria-label={cutscene.label} />;
 }

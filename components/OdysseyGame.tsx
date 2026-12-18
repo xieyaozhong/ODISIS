@@ -5004,6 +5004,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const install = useInstallPrompt();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const artRef = useRef<HTMLElement>(null);
+  const artImageRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     const loadSavedVoyage = window.setTimeout(() => {
@@ -5219,6 +5220,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       return buildCutscene({
         sceneId: pending.fromSceneId,
         artGroup: from?.art.file ?? "departure",
+        focal: from?.art.focal,
         choiceLabel: pending.choiceLabel,
         result: pending.result,
         statChanges: pending.statChanges,
@@ -5226,7 +5228,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         backlash: pending.statBacklashes.length > 0,
       });
     }
-    return SCENES[state.sceneId]?.ending ? buildEnding(state.sceneId) : null;
+    const current = SCENES[state.sceneId];
+    return current?.ending ? buildEnding(state.sceneId, current.art.focal) : null;
   }, [pending, state.sceneId]);
   const staging = Boolean(cutscene && theatreOn);
 
@@ -5730,6 +5733,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
             <figure ref={artRef} className={"event-art" + (staging ? " is-staging" : "")}>
               <img
+                ref={artImageRef}
                 key={state.sceneId}
                 src={eventArt.src}
                 srcSet={eventArt.srcSet}
@@ -5744,6 +5748,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 <Suspense fallback={null}>
                   <Theatre
                     cutscene={cutscene}
+                    imageRef={artImageRef}
                     playKey={`${cutscene.key}:${replay}`}
                     animate={!reducedMotion}
                     onCue={cutsceneCue}

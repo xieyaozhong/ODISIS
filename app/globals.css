@@ -1773,10 +1773,6 @@ h1:focus-visible {
   }
 }
 
-.event-art.is-staging img {
-  visibility: hidden;
-}
-
 .theatre-tools {
   position: absolute;
   top: 12px;
