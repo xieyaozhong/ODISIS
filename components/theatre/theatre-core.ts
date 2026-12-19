@@ -5,6 +5,7 @@
 // added silhouettes stand on the painted ground at the painted scale.
 
 import { CARGO_CATALOG, CREW_CATALOG, type CrewId } from "../fleet-engine.ts";
+import type { Pose } from "./silhouettes.ts";
 import {
   ART_HEIGHT,
   ART_WIDTH,
@@ -19,9 +20,21 @@ import {
 export const STAGE_WIDTH = ART_WIDTH;
 export const STAGE_HEIGHT = ART_HEIGHT;
 
-export type ActorKind = "crew" | "woman" | "giant" | "siren" | "soul" | "ship";
+export type { Pose };
 
-export type Pose = "stand" | "walk" | "kneel" | "raise" | "hunch" | "bound" | "draw" | "fallen";
+/** Who an actor is: people are drawn by silhouettes.ts in the painting's manner. */
+export type ActorKind =
+  | "crew"
+  | "sailor"
+  | "woman"
+  | "elder"
+  | "giant"
+  | "siren"
+  | "soul"
+  | "ship"
+  | "sheep"
+  | "cow"
+  | "bird";
 
 export type Actor = {
   id: string;
@@ -34,6 +47,8 @@ export type Actor = {
   alpha?: number;
   pose?: Pose;
   sigil?: string;
+  /** What the figure points at, hauls toward or aims at (image px). */
+  target?: Pt;
 };
 
 export type Fx =
@@ -211,7 +226,8 @@ function motifBeats(motif: Motif, map: ArtMap, spot: ArtSpot, t: number): Beat[]
     case "wind":
       return [{ t, dur: 1.8, fx: "wind", dir: 1, n: 26 }];
     case "net":
-      return [{ t, dur: 0.9, fx: "net", x: other.x, y: other.y, r: 120 * unit }];
+      // nets and ropes are cast onto the ground near the target, never over a face in the sky
+      return [{ t, dur: 0.9, fx: "net", x: other.x, y: Math.max(other.y, spot.ground - spot.figureH * 0.75), r: 120 * unit }];
     case "oar":
     case "sail":
       return [
@@ -393,7 +409,15 @@ function crewKind(crewId: string): ActorKind {
   return "crew";
 }
 
-function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: number): Beat[] {
+/** Hands out the painting's free standing places, nearest the hero first. */
+export type Slots = { take: () => number | null };
+
+function slotsFor(spot: ArtSpot): Slots {
+  const free = [...spot.stand];
+  return { take: () => free.shift() ?? null };
+}
+
+function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: number, slots: Slots): Beat[] {
   const beats: Beat[] = [];
   const hero = spot.hero;
   const unit = spot.figureH / 200;
@@ -443,7 +467,7 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
   for (const event of input.fleetEvents ?? []) {
     if (event.type === "crew-lost" && lost < 3) {
       // A pale outline of the fallen rises from where they stood.
-      const x = spot.stand[lost % spot.stand.length];
+      const x = slots.take() ?? spot.stand[lost % spot.stand.length];
       const id = `soul-${lost}`;
       const when = start + 0.4 + lost * 0.35;
       const profile = crewProfile(event.crewId);
@@ -464,7 +488,7 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
       const profile = crewProfile(event.crewId);
       const id = `joined-${joined}`;
       const kind = crewKind(event.crewId ?? "");
-      const target = spot.stand[joined % spot.stand.length];
+      const target = slots.take() ?? spot.stand[joined % spot.stand.length];
       const from = target + (target < hero.x ? -1 : 1) * spot.figureH * 1.2;
       const when = start + 0.2 + joined * 0.45;
       const tone = profile?.accent ?? GOLD;
@@ -494,7 +518,7 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
       beats.push({ t: when + 1.3, dur: 1.4, fx: "glow", x: target, y: spot.ground - spot.figureH * 0.5, r: spot.figureH * 0.9, color: tone });
       joined += 1;
     } else if (event.type === "crew-departed") {
-      const x = spot.stand[0];
+      const x = slots.take() ?? spot.stand[0];
       const id = "departing";
       beats.push({
         t: start + 0.3,
@@ -534,6 +558,114 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
   return beats;
 }
 
+// ---------------------------------------------------------------------------
+// The crew act the choice out, in silhouette, on the painting's free ground.
+
+type CastPlan = {
+  kind: ActorKind;
+  pose: Pose;
+  count: number;
+  /** What they face, point at or haul toward. */
+  aim?: "other" | "hero" | "sky" | "mast";
+  /** Pose once the action has landed. */
+  then?: Pose;
+  walkIn?: boolean;
+};
+
+const CAST: Partial<Record<Motif, CastPlan>> = {
+  arrow: { kind: "crew", pose: "point", count: 1, aim: "other", then: "cheer" },
+  fire: { kind: "sailor", pose: "torch", count: 2, aim: "other" },
+  wine: { kind: "sailor", pose: "cup", count: 1, aim: "hero" },
+  song: { kind: "sailor", pose: "ears", count: 2, aim: "other" },
+  wind: { kind: "sailor", pose: "brace", count: 2, aim: "other" },
+  net: { kind: "sailor", pose: "pull", count: 2, aim: "other" },
+  oar: { kind: "sailor", pose: "row", count: 2, aim: "other" },
+  sail: { kind: "sailor", pose: "pull", count: 2, aim: "mast" },
+  bind: { kind: "sailor", pose: "pull", count: 2, aim: "hero" },
+  clash: { kind: "crew", pose: "lunge", count: 2, aim: "other" },
+  gather: { kind: "sailor", pose: "walk", count: 2, aim: "hero", then: "cheer", walkIn: true },
+  speech: { kind: "sailor", pose: "stand", count: 2, aim: "hero", then: "raise" },
+  prayer: { kind: "sailor", pose: "kneel", count: 2, aim: "other" },
+  disguise: { kind: "elder", pose: "hunch", count: 1, aim: "hero" },
+  stars: { kind: "sailor", pose: "pointUp", count: 1, aim: "sky" },
+  lanterns: { kind: "sailor", pose: "kneel", count: 2, aim: "hero", then: "cheer" },
+  embrace: { kind: "woman", pose: "walk", count: 2, aim: "hero", then: "embrace", walkIn: true },
+  yield: { kind: "crew", pose: "kneel", count: 2, aim: "hero" },
+  boulder: { kind: "sailor", pose: "brace", count: 2, aim: "other" },
+  mist: { kind: "sailor", pose: "stand", count: 1, aim: "other" },
+};
+
+function castBeats(motif: Motif, map: ArtMap, spot: ArtSpot, slots: Slots, t: number): Beat[] {
+  const beats: Beat[] = [];
+  const scale = spot.figureH / 84;
+  if (motif === "herd") {
+    // the flock (or Helios's cattle) crosses the painted ground — only where
+    // the painting has ground for animals (never across open water)
+    if (!map.herd) return beats;
+    const kind: ActorKind = map.herd;
+    const size = kind === "cow" ? spot.figureH * 0.45 : spot.figureH * 0.42;
+    const dir = spot.other.x >= spot.hero.x ? 1 : -1;
+    for (let index = 0; index < 3; index += 1) {
+      const id = `herd-${index}`;
+      const x0 = spot.hero.x + dir * (spot.figureH * 0.35 + index * size * 1.5);
+      const y = spot.ground + index * spot.figureH * 0.02;
+      beats.push({
+        t: t + index * 0.2,
+        dur: 0.6,
+        fx: "fade",
+        id,
+        to: 1,
+        actor: { id, kind, x: x0, y, scale: size / 84, flip: dir < 0, pose: "walk", alpha: 0 },
+      });
+      beats.push({ t: t + index * 0.2, dur: 3.6, fx: "move", id, x: x0 + dir * spot.figureH * 1.1, y, ease: "linear" });
+    }
+    return beats;
+  }
+  const plan = CAST[motif];
+  if (!plan) return beats;
+  const count = Math.min(plan.count, spot.cast ?? plan.count);
+  const mast = { x: spot.hero.x, y: spot.ground - spot.figureH * 1.7 };
+  for (let index = 0; index < count; index += 1) {
+    const x = slots.take();
+    if (x === null) break;
+    const id = `cast-${index}`;
+    const kind: ActorKind = plan.kind === "woman" && index === 1 ? "sailor" : plan.kind;
+    const aim =
+      plan.aim === "hero"
+        ? { x: spot.hero.x, y: spot.hero.y }
+        : plan.aim === "sky"
+          ? { x: x + (spot.other.x - x) * 0.3, y: 0 }
+          : plan.aim === "mast"
+            ? mast
+            : { x: spot.other.x, y: spot.other.y };
+    const facing = aim.x < x;
+    const startX = plan.walkIn ? x + (x < spot.hero.x ? -1 : 1) * spot.figureH * 0.9 : x;
+    const appear = Math.max(0.05, t - 0.2 + index * 0.15);
+    beats.push({
+      t: appear,
+      dur: 0.5,
+      fx: "fade",
+      id,
+      to: 1,
+      actor: {
+        id,
+        kind,
+        x: startX,
+        // the second figure stands a step further back: a little smaller, a little higher
+        y: spot.ground - (index > 0 ? spot.figureH * 0.03 : 0),
+        scale: scale * (index > 0 ? 0.93 : 1),
+        flip: plan.walkIn ? startX > x : facing,
+        pose: plan.pose,
+        target: aim,
+        alpha: 0,
+      },
+    });
+    if (plan.walkIn) beats.push({ t: appear, dur: 1.3, fx: "move", id, x, y: spot.ground - (index > 0 ? spot.figureH * 0.03 : 0), ease: "out" });
+    if (plan.then) beats.push({ t: t + 1.2 + index * 0.1, dur: 0.1, fx: "pose", id, pose: plan.then });
+  }
+  return beats;
+}
+
 export function cutsceneDuration(beats: Beat[]) {
   return beats.reduce((end, beat) => Math.max(end, beat.t + beat.dur), 0) + 0.5;
 }
@@ -549,7 +681,10 @@ export function buildCutscene(input: CutsceneInput): Cutscene {
   const signature = SIGNATURES[input.sceneId]?.(input.choiceLabel, spot) ?? [];
   const beats = [...ambience(art, map), ...signature, ...action];
   const outcomeStart = Math.min(Math.max(1.4, cutsceneDuration(action) - 0.6), 2.1);
-  beats.push(...outcomeBeats(input, map, spot, outcomeStart));
+  // arrivals and the fallen claim their places first; the crew take the rest
+  const slots = slotsFor(spot);
+  beats.push(...outcomeBeats(input, map, spot, outcomeStart, slots));
+  beats.push(...castBeats(motifs[0], map, spot, slots, 0.25));
   beats.sort((a, b) => a.t - b.t);
   return {
     key: `${input.sceneId}:${input.choiceLabel}`,
@@ -580,6 +715,30 @@ const ENDING_FOCAL: Record<string, string> = {
   e7: "90% 54%",
 };
 
+/** A figure that fades in at its place (image px, standing height `height`). */
+function person(
+  id: string,
+  kind: ActorKind,
+  x: number,
+  ground: number,
+  height: number,
+  flip: boolean,
+  pose: Pose,
+  at: number,
+  target?: Pt,
+): Beat[] {
+  return [
+    {
+      t: at,
+      dur: 0.6,
+      fx: "fade",
+      id,
+      to: 1,
+      actor: { id, kind, x, y: ground, scale: height / 84, flip, pose, alpha: 0, target },
+    },
+  ];
+}
+
 export function buildEnding(endingId: string, focalText?: string): Cutscene | null {
   if (!(endingId in ENDING_FOCAL)) return null;
   const map = artMapFor("endings");
@@ -606,8 +765,14 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 0.6, dur: 2.6, fx: "glow", x: 210, y: 230, r: 320, color: "#c9d98a" },
           { t: 1.4, dur: 1.2, fx: "sigil", x: 580, y: 650, r: 30, text: "弓", color: GOLD },
           { t: 2.2, dur: 2.8, fx: "lanterns", x: 200, y: 500, n: 9, r: 150 },
+          // she waits by the bed; he walks in, and they hold each other
+          ...person("penelope", "woman", 300, 587, 112, false, "stand", 0.2),
+          ...person("odysseus", "sailor", 440, 587, 118, true, "walk", 0.4),
+          { t: 0.4, dur: 2, fx: "move", id: "odysseus", x: 352, y: 587, ease: "out" },
+          { t: 2.4, dur: 0.1, fx: "pose", id: "odysseus", pose: "embrace" },
+          { t: 2.4, dur: 0.1, fx: "pose", id: "penelope", pose: "embrace" },
         ],
-        { x: 220, y: 450 },
+        { x: 260, y: 470 },
       );
     case "e2":
       return finale(
@@ -617,6 +782,9 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 0.6, dur: 2, fx: "glow", x: 490, y: 520, r: 240, color: "#c84a3a" },
           { t: 1.0, dur: 3.2, fx: "embers", x: 490, y: 600, n: 34, r: 260, color: BLOOD },
           { t: 2.2, dur: 1.4, fx: "glow", x: 630, y: 715, r: 120, color: GOLD },
+          // the victor stands before the empty throne, then sinks to his knees
+          ...person("victor", "crew", 640, 655, 150, true, "stand", 0.3),
+          { t: 2.6, dur: 0.1, fx: "pose", id: "victor", pose: "kneel" },
         ],
         { x: 520, y: 560 },
       );
@@ -628,6 +796,9 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 0.6, dur: 3.4, fx: "stars", n: 12 },
           { t: 1.4, dur: 3, fx: "glow", x: 800, y: 300, r: 300, color: "#9fd0c8" },
           { t: 2.4, dur: 2.4, fx: "mist", n: 2 },
+          // the goddess beside the hourglass holds him to the shore
+          ...person("calypso", "woman", 640, 640, 196, false, "stand", 0.3, { x: 790, y: 470 }),
+          { t: 1.6, dur: 0.1, fx: "pose", id: "calypso", pose: "point" },
         ],
         { x: 770, y: 460 },
       );
@@ -642,6 +813,11 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 1.0, dur: 3.6, fx: "splash", x: 1040, y: 700, n: 60, r: 260 },
           { t: 1.5, dur: 0.5, fx: "shake", amp: 16 },
           { t: 3.4, dur: 2.2, fx: "tint", color: "rgba(2, 6, 10, 1)", to: 0.6 },
+          // the birds flee the chasm
+          ...[0, 1, 2].flatMap((index): Beat[] => [
+            ...person(`bird-${index}`, "bird", 980 + index * 40, 600 - index * 30, 30 - index * 4, false, "stand", 0.6 + index * 0.2),
+            { t: 0.6 + index * 0.2, dur: 3.2, fx: "move", id: `bird-${index}`, x: 1180 + index * 130, y: 230 - index * 40, ease: "in" },
+          ]),
         ],
         { x: 1030, y: 600 },
       );
@@ -652,6 +828,16 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 0.3, dur: 3, fx: "glow", x: 1570, y: 330, r: 420, color: "#ffd59a" },
           { t: 0.8, dur: 3, fx: "beam", x: 1460, y: 420, r: 160, color: "#f3d7a0" },
           { t: 1.6, dur: 3, fx: "lanterns", x: 1380, y: 420, n: 12, r: 260 },
+          // people walk in through the open gate, toward the sunrise
+          ...[0, 1, 2, 3].flatMap((index): Beat[] => {
+            const id = `citizen-${index}`;
+            const kind: ActorKind = index === 1 ? "woman" : index === 3 ? "elder" : "sailor";
+            return [
+              ...person(id, kind, 1120 - index * 42, 522, 84, false, "walk", 0.3 + index * 0.35),
+              { t: 0.3 + index * 0.35, dur: 4, fx: "move", id, x: 1250 - index * 34, y: 522, ease: "out" },
+              { t: 4.3 + index * 0.35, dur: 0.1, fx: "pose", id, pose: index === 0 ? "cheer" : "stand" },
+            ];
+          }),
         ],
         { x: 1420, y: 380 },
       );
@@ -664,6 +850,9 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 2.4, dur: 1.2, fx: "shatter", x: 1290, y: 470, r: 40, text: "冠", color: "#a4adb0" },
           { t: 2.6, dur: 2.6, fx: "speech", x: 1240, y: 560, x2: 1460, y2: 560, r: 150, color: GOLD },
           { t: 3.4, dur: 2.4, fx: "glow", x: 1350, y: 620, r: 320, color: GOLD },
+          // an elder stands to speak, and raises a hand when the crown breaks
+          ...person("elder", "elder", 1170, 690, 186, false, "stand", 0.4),
+          { t: 2.6, dur: 0.1, fx: "pose", id: "elder", pose: "raise" },
         ],
         { x: 1330, y: 560 },
       );

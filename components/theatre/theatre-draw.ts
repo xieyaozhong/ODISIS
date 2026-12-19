@@ -6,10 +6,12 @@
 // near-black silhouettes with a thin bronze rim, at the painted scale.
 
 import { glow, INK, PAPER, seeded, type Ctx } from "../paper-draw.ts";
-import { ART_HEIGHT, ART_WIDTH, coverCrop } from "./art-maps.ts";
+import { drawBat, drawBird, drawCow, drawDog, drawOwl, drawPerson, drawSeal, drawSheep, type FigureStyle } from "./silhouettes.ts";
+import { ART_HEIGHT, ART_WIDTH, coverCrop, type Life } from "./art-maps.ts";
 import { type ActorFrame, actorsAt, type Beat, type Cutscene, ease } from "./theatre-core.ts";
 
 const GOLD = "#e8bf7a";
+const SILHOUETTE = "#05080a";
 
 type Scene = { cutscene: Cutscene; t: number; clock: number };
 
@@ -41,6 +43,157 @@ export function cameraAt(cutscene: Cutscene, t: number, viewWidth: number, viewH
   const x = Math.min(ART_WIDTH - width, Math.max(0, cx - width / 2));
   const y = Math.min(ART_HEIGHT - height, Math.max(0, cy - height / 2));
   return { x, y, width, height, scale: viewWidth / width };
+}
+
+// ---------------------------------------------------------------------------
+// The painting's own silhouette life: birds, flocks, seals, the old dog.
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/** The painting's rim colour at a different strength. */
+function rimAt(rim: string, alpha: number) {
+  return rim.replace(/[\d.]+\)$/, `${alpha})`);
+}
+
+function drawLife(ctx: Ctx, item: Life, clock: number, paintingRim: string) {
+  // distant life sits back in the painting: a quieter rim than the actors
+  const rim = rimAt(paintingRim, item.kind === "gull" || item.kind === "bat" ? 0.55 : 0.32);
+  const period = item.period ?? 12;
+  const phase = item.phase ?? 0;
+  const fill = SILHOUETTE;
+  switch (item.kind) {
+    case "gull":
+    case "crow":
+    case "dove": {
+      let x: number;
+      let y: number;
+      let dir: 1 | -1;
+      let alpha = 1;
+      if (item.y2 === undefined) {
+        // circling a tree or a tower
+        const angle = (clock / period + phase) * Math.PI * 2;
+        const radius = item.x2 ?? 120;
+        x = item.x + Math.cos(angle) * radius;
+        y = item.y + Math.sin(angle) * radius * 0.35;
+        dir = Math.sin(angle) > 0 ? -1 : 1;
+      } else {
+        const k = (clock / period + phase) % 1;
+        x = lerp(item.x, item.x2 ?? item.x, k);
+        y = lerp(item.y, item.y2, k) + Math.sin(clock * 1.3 + phase * 6) * item.size * 0.25;
+        dir = (item.x2 ?? item.x) >= item.x ? 1 : -1;
+        alpha = Math.min(1, k / 0.08, (1 - k) / 0.08);
+      }
+      // gulls glide between bursts of wingbeats; crows and doves keep flapping
+      const beat = (clock + phase * 10) % 3;
+      const flap = item.kind === "gull" && beat > 1.5 ? 0.3 : clock * (item.kind === "dove" ? 11 : 8) + phase * 5;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      // doves are white against the dark tree; gulls and crows are silhouettes
+      if (item.kind === "dove") {
+        glow(ctx, x, y, item.size * 1.4, "rgba(240, 232, 210, 0.6)", 0.25);
+        drawBird(ctx, x, y, item.size, flap, dir, "#ddd6c4", "rgba(40, 36, 30, 0.6)");
+      } else {
+        drawBird(ctx, x, y, item.size, flap, dir, fill, rim);
+      }
+      ctx.restore();
+      break;
+    }
+    case "bat": {
+      const angle = (clock / period + phase) * Math.PI * 2;
+      const radius = item.x2 ?? 150;
+      const x = item.x + Math.cos(angle) * radius + Math.sin(angle * 3) * radius * 0.15;
+      const y = item.y + Math.sin(angle) * radius * 0.5 + Math.cos(angle * 5) * radius * 0.08;
+      drawBat(ctx, x, y, item.size, clock * 16 + phase * 4, fill, rim);
+      break;
+    }
+    case "sheep":
+    case "cow": {
+      // pace slowly between two spots, pausing at each end
+      const cycle = (clock / period + phase) * Math.PI * 2;
+      const u = 0.5 - 0.5 * Math.cos(cycle);
+      const moving = Math.abs(Math.sin(cycle)) > 0.25;
+      const dir: 1 | -1 = Math.sin(cycle) >= 0 ? 1 : -1;
+      const x = lerp(item.x, item.x2 ?? item.x, u);
+      const step = moving ? clock * 5 : 0;
+      if (item.kind === "sheep") drawSheep(ctx, x, item.y, item.size, dir, step, fill, rim);
+      else drawCow(ctx, x, item.y, item.size, dir, step, fill, rim);
+      break;
+    }
+    case "seal": {
+      const rise = Math.min(1, Math.max(0, Math.sin((clock / period + phase) * Math.PI * 2) * 1.8 - 0.3));
+      drawSeal(ctx, item.x, item.y, item.size, rise, clock + phase * 3, fill, rim);
+      break;
+    }
+    case "dog":
+      drawDog(ctx, item.x, item.y, item.size, item.dir ?? 1, clock + phase * 10, fill, rim);
+      break;
+    case "owl":
+      drawOwl(ctx, item.x, item.y, item.size, clock + phase * 10, fill, rim);
+      break;
+    case "rock": {
+      // the giants keep hurling stones from the cliff
+      const k = (clock / period + phase) % 1;
+      const x2 = item.x2 ?? item.x;
+      const y2 = item.y2 ?? item.y + 300;
+      if (k < 0.4) {
+        const q = k / 0.4;
+        const x = lerp(item.x, x2, q);
+        const y = lerp(item.y, y2, q * q);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(q * 5);
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = rim;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-item.size, -item.size * 0.3);
+        ctx.lineTo(-item.size * 0.3, -item.size * 0.9);
+        ctx.lineTo(item.size * 0.8, -item.size * 0.5);
+        ctx.lineTo(item.size, item.size * 0.4);
+        ctx.lineTo(item.size * 0.1, item.size * 0.9);
+        ctx.lineTo(-item.size * 0.8, item.size * 0.5);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+      } else if (k < 0.75) {
+        const q = (k - 0.4) / 0.35;
+        ctx.save();
+        ctx.strokeStyle = `rgba(225, 238, 240, ${0.6 * (1 - q)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(x2, y2, item.size * (1 + q * 4), item.size * (0.3 + q), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(230, 240, 242, ${0.7 * (1 - q)})`;
+        for (let drop = 0; drop < 6; drop += 1) {
+          const angle = -Math.PI / 2 + (drop - 2.5) * 0.35;
+          const reach = item.size * 3 * q;
+          ctx.fillRect(x2 + Math.cos(angle) * reach, y2 + Math.sin(angle) * reach + q * q * item.size * 3, 3, 3);
+        }
+        ctx.restore();
+      }
+      break;
+    }
+    case "petal": {
+      for (let index = 0; index < 4; index += 1) {
+        const life = (clock / period + phase + index / 4) % 1;
+        const x = item.x + Math.sin(life * 4 + index * 1.7) * 24 + index * 8 - 12;
+        const y = item.y - life * 170;
+        const alpha = Math.sin(life * Math.PI) * 0.9;
+        glow(ctx, x, y, item.size * 2.4, "rgba(255, 226, 160, 0.8)", alpha * 0.5);
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        ctx.translate(x, y);
+        ctx.rotate(life * 6 + index);
+        ctx.fillStyle = "#f6dca0";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, item.size * 0.35, item.size * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -123,6 +276,8 @@ function drawLiving(ctx: Ctx, scene: Scene) {
     }
   }
 
+  for (const item of map.life ?? []) drawLife(ctx, item, clock, map.rim);
+
   if (map.lightning) {
     const cycle = clock % 6.5;
     if (cycle < 0.18) {
@@ -189,226 +344,46 @@ function drawBadge(ctx: Ctx, x: number, y: number, r: number, text: string, colo
   ctx.fillText(text, x, y + r * 0.05);
 }
 
-type FigureKind = "man" | "woman" | "giant";
+const STYLE: Partial<Record<ActorFrame["kind"], FigureStyle>> = {
+  crew: "warrior",
+  sailor: "sailor",
+  woman: "woman",
+  siren: "woman",
+  elder: "elder",
+  giant: "giant",
+  soul: "warrior",
+};
 
-/**
- * A figure in the painting's manner: an organic black silhouette (chiton,
- * cloak, sandals, crested helmet or long hair) with a thin warm rim. Built in
- * a 100-unit-tall frame, feet at (0, 0), facing right.
- */
-function paintedFigure(
-  ctx: Ctx,
-  x: number,
-  ground: number,
-  height: number,
-  dir: 1 | -1,
-  kind: FigureKind,
-  pose: string,
-  walk: number,
-  fill: string,
-  rim: string | null,
-) {
-  const unit = height / 100;
-  const stride = pose === "walk" ? Math.sin(walk) * 6 : 0;
-  const swing = pose === "walk" ? Math.cos(walk) * 4 : 0;
-  const shapes: Path2D[] = [];
-  const limbs: Array<{ path: Path2D; width: number }> = [];
-
-  // Cloak, behind everything.
-  const cloak = new Path2D();
-  cloak.moveTo(-6, -82);
-  cloak.bezierCurveTo(-14, -70, -17 - swing * 0.4, -48, -19 - swing, -30);
-  cloak.lineTo(-15 - swing, -33);
-  cloak.lineTo(-13 - swing, -28);
-  cloak.bezierCurveTo(-10, -48, -7, -62, -2, -76);
-  cloak.closePath();
-  if (kind !== "woman") shapes.push(cloak);
-
-  if (kind === "woman") {
-    // Long peplos falling to the ground, gathered at the waist.
-    const robe = new Path2D();
-    robe.moveTo(-7, -82);
-    robe.bezierCurveTo(-11, -70, -7, -60, -7, -56);
-    robe.bezierCurveTo(-10, -40, -14 - stride * 0.3, -14, -16 - stride * 0.5, 0);
-    robe.lineTo(-6, -1);
-    robe.lineTo(-2, 0);
-    robe.lineTo(4, -1);
-    robe.lineTo(12 + stride * 0.5, 0);
-    robe.bezierCurveTo(10, -18, 8, -40, 6, -56);
-    robe.bezierCurveTo(8, -62, 9, -72, 7, -82);
-    robe.closePath();
-    shapes.push(robe);
-    // Hair down the back.
-    const hair = new Path2D();
-    hair.moveTo(-2, -99);
-    hair.bezierCurveTo(-9, -96, -10, -84, -11, -70);
-    hair.bezierCurveTo(-8, -72, -5, -78, -3, -84);
-    hair.closePath();
-    shapes.push(hair);
-  } else {
-    // Legs with calves and sandals.
-    const legs = new Path2D();
-    const back = -3 - stride;
-    const front = 3 + stride;
-    legs.moveTo(-6, -44);
-    legs.bezierCurveTo(-7 + back * 0.3, -30, -6 + back * 0.6, -22, -5 + back * 0.8, -14);
-    legs.bezierCurveTo(-4 + back, -8, -4 + back, -4, -4 + back, -2);
-    legs.lineTo(-7 + back, 0);
-    legs.lineTo(-1 + back, 0);
-    legs.bezierCurveTo(-1 + back, -6, -1 + back * 0.6, -16, 0, -30);
-    legs.bezierCurveTo(1 + front * 0.3, -18, 1 + front * 0.7, -8, 1 + front, -2);
-    legs.lineTo(0 + front, 0);
-    legs.lineTo(7 + front, 0);
-    legs.bezierCurveTo(5 + front, -3, 5 + front, -10, 5 + front * 0.8, -16);
-    legs.bezierCurveTo(6 + front * 0.5, -26, 6, -36, 6, -44);
-    legs.closePath();
-    shapes.push(legs);
-    // Chiton with a ragged hem.
-    const tunic = new Path2D();
-    tunic.moveTo(-9, -80);
-    tunic.bezierCurveTo(-11, -70, -9, -62, -8, -58);
-    tunic.bezierCurveTo(-10, -52, -11, -46, -12, -40);
-    tunic.lineTo(-8, -42);
-    tunic.lineTo(-5, -39);
-    tunic.lineTo(-1, -41);
-    tunic.lineTo(3, -38);
-    tunic.lineTo(7, -41);
-    tunic.lineTo(11, -39);
-    tunic.bezierCurveTo(10, -46, 9, -52, 8, -58);
-    tunic.bezierCurveTo(10, -64, 11, -72, 9, -80);
-    tunic.bezierCurveTo(4, -84, -4, -84, -9, -80);
-    tunic.closePath();
-    shapes.push(tunic);
-  }
-
-  // Neck and head.
-  const head = new Path2D();
-  head.moveTo(-2, -82);
-  head.lineTo(3, -82);
-  head.lineTo(3, -87);
-  head.ellipse(1.2, -93, 5, 6.3, 0, Math.PI * 0.55, Math.PI * 2.45);
-  head.closePath();
-  // nose and chin
-  head.moveTo(5.6, -95);
-  head.lineTo(7.4, -91.5);
-  head.lineTo(5.4, -90.5);
-  head.closePath();
-  shapes.push(head);
-  if (kind === "man") {
-    // Crested helmet.
-    const helmet = new Path2D();
-    helmet.moveTo(-4.5, -92);
-    helmet.bezierCurveTo(-5, -101, 6, -103, 6.6, -95);
-    helmet.lineTo(-4.5, -92);
-    helmet.moveTo(-6, -96);
-    helmet.bezierCurveTo(-8, -106, 2, -110, 8, -104);
-    helmet.bezierCurveTo(3, -106, -2, -104, -3, -98);
-    helmet.closePath();
-    shapes.push(helmet);
-  } else if (kind === "giant") {
-    const beard = new Path2D();
-    beard.moveTo(-2, -92);
-    beard.bezierCurveTo(-4, -82, 2, -78, 7, -82);
-    beard.lineTo(6, -90);
-    beard.closePath();
-    shapes.push(beard);
-  }
-
-  // Arms.
-  const backArm = new Path2D();
-  backArm.moveTo(-6, -79);
-  backArm.quadraticCurveTo(-9 - swing * 0.6, -66, -8 - swing, -54);
-  limbs.push({ path: backArm, width: 3.6 });
-  const frontArm = new Path2D();
-  frontArm.moveTo(6, -79);
-  if (pose === "raise") {
-    frontArm.quadraticCurveTo(12, -88, 13, -104);
-  } else if (pose === "draw") {
-    frontArm.quadraticCurveTo(14, -78, 24, -78);
-  } else if (pose === "bound") {
-    frontArm.quadraticCurveTo(7, -66, 4, -58);
-  } else {
-    frontArm.quadraticCurveTo(10 + swing * 0.6, -68, 13 + swing, -58);
-  }
-  limbs.push({ path: frontArm, width: 3.6 });
-  if (kind === "man" && pose !== "draw" && pose !== "bound") {
-    // A spear, held upright.
-    const spear = new Path2D();
-    const hand = pose === "raise" ? 13 : 13 + swing;
-    spear.moveTo(hand, -118);
-    spear.lineTo(hand, 2);
-    limbs.push({ path: spear, width: 1.4 });
-    const tip = new Path2D();
-    tip.moveTo(hand, -126);
-    tip.lineTo(hand + 2, -116);
-    tip.lineTo(hand - 2, -116);
-    tip.closePath();
-    shapes.push(tip);
-  }
-
-  ctx.save();
-  ctx.translate(x, ground);
-  ctx.scale(unit * dir, unit);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (rim) {
-    // Pass 1: rim. The fill pass covers its inner half, leaving a thin outline.
-    const rimWidth = 1.7 / unit;
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = rimWidth;
-    for (const shape of shapes) ctx.stroke(shape);
-    for (const limb of limbs) {
-      ctx.lineWidth = limb.width + rimWidth;
-      ctx.stroke(limb.path);
-    }
-  }
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = fill;
-  for (const shape of shapes) ctx.fill(shape);
-  for (const limb of limbs) {
-    ctx.lineWidth = limb.width;
-    ctx.stroke(limb.path);
-  }
-  if (rim) {
-    // Engraved folds, like the hatching inside the painted figures.
-    const folds = new Path2D();
-    if (kind === "woman") {
-      folds.moveTo(-3, -54);
-      folds.quadraticCurveTo(-6, -28, -9 - stride * 0.4, -4);
-      folds.moveTo(1, -54);
-      folds.quadraticCurveTo(0, -28, -1, -3);
-      folds.moveTo(4, -54);
-      folds.quadraticCurveTo(6, -30, 8 + stride * 0.4, -4);
-      folds.moveTo(-7, -57);
-      folds.lineTo(7, -57);
-    } else {
-      folds.moveTo(-8, -58);
-      folds.lineTo(8, -58);
-      folds.moveTo(-4, -56);
-      folds.lineTo(-6, -42);
-      folds.moveTo(1, -56);
-      folds.lineTo(1, -41);
-      folds.moveTo(5, -56);
-      folds.lineTo(7, -42);
-      folds.moveTo(-7, -76);
-      folds.quadraticCurveTo(-12, -58, -15 - swing, -34);
-    }
-    ctx.globalAlpha *= 0.45;
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = 1.1 / unit;
-    ctx.stroke(folds);
-  }
-  ctx.restore();
+/** A steady per-actor offset so a group doesn't move in lockstep. */
+function phaseOf(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 997;
+  return (hash / 997) * 6;
 }
 
 function drawActor(ctx: Ctx, actor: ActorFrame, scene: Scene) {
   const scale = actor.scale ?? 1;
   const dir: 1 | -1 = actor.flip ? -1 : 1;
-  const walk = actor.pose === "walk" ? scene.clock * 7 + actor.x * 0.01 : 0;
+  const time = scene.clock + phaseOf(actor.id);
+  const rim = scene.cutscene.map.rim;
   ctx.save();
   ctx.globalAlpha = actor.alpha;
   if (actor.kind === "ship") {
     drawShip(ctx, actor, scene.clock);
+    ctx.restore();
+    return;
+  }
+  const size = 84 * scale;
+  if (actor.kind === "sheep" || actor.kind === "cow") {
+    const walking = actor.pose === "walk";
+    const step = walking ? time * 6 : 0;
+    if (actor.kind === "sheep") drawSheep(ctx, actor.x, actor.y, size, dir, step, SILHOUETTE, rim);
+    else drawCow(ctx, actor.x, actor.y, size, dir, step, SILHOUETTE, rim);
+    ctx.restore();
+    return;
+  }
+  if (actor.kind === "bird") {
+    drawBird(ctx, actor.x, actor.y, size, time * 7, dir, SILHOUETTE, rim);
     ctx.restore();
     return;
   }
@@ -418,23 +393,34 @@ function drawActor(ctx: Ctx, actor: ActorFrame, scene: Scene) {
     ctx.rotate(-dir * fall * 1.45);
     ctx.translate(-actor.x, -actor.y);
   }
-  const pose = actor.pose === "fallen" ? "stand" : actor.pose ?? "stand";
-  const kind: FigureKind = actor.kind === "woman" || actor.kind === "siren" ? "woman" : actor.kind === "giant" ? "giant" : "man";
+  const pose = actor.pose === "fallen" ? "stand" : actor.pose;
+  const style = STYLE[actor.kind] ?? "sailor";
   // Figures are as tall as the painting's own people at that spot.
-  const height = 84 * scale * (kind === "giant" ? 1.25 : 1);
+  const height = size * (style === "giant" ? 1.25 : 1);
+  const wind = scene.cutscene.beats.some((beat) => beat.fx === "wind" && scene.t >= beat.t && scene.t <= beat.t + beat.dur) ? -dir : 0;
   if (actor.kind === "soul") {
     ctx.shadowColor = "rgba(200, 230, 238, 0.9)";
     ctx.shadowBlur = 14;
-    paintedFigure(ctx, actor.x, actor.y, height, dir, "man", "stand", 0, "rgba(200, 226, 234, 0.34)", "rgba(220, 240, 246, 0.55)");
+    drawPerson(ctx, {
+      x: actor.x,
+      ground: actor.y,
+      height,
+      dir,
+      style,
+      pose: "stand",
+      time,
+      fill: "rgba(200, 226, 234, 0.34)",
+      rim: "rgba(220, 240, 246, 0.55)",
+    });
     ctx.shadowBlur = 0;
   } else {
-    // A soft contact shadow so the figure stands on the painted ground.
+    // a soft contact shadow so the figure stands on the painted ground
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
     ctx.beginPath();
-    ctx.ellipse(actor.x, actor.y, height * 0.16, height * 0.025, 0, 0, Math.PI * 2);
+    ctx.ellipse(actor.x, actor.y, height * 0.17, height * 0.025, 0, 0, Math.PI * 2);
     ctx.fill();
     if (actor.tone) glow(ctx, actor.x, actor.y - height * 0.55, height * 0.6, actor.tone, 0.22);
-    paintedFigure(ctx, actor.x, actor.y, height, dir, kind, pose, walk, "#05080a", scene.cutscene.map.rim);
+    drawPerson(ctx, { x: actor.x, ground: actor.y, height, dir, style, pose, time, fill: SILHOUETTE, rim, target: actor.target, wind });
   }
   if (actor.sigil && actor.alpha > 0.4) {
     const r = Math.max(11, height * 0.075);
@@ -830,26 +816,41 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
       break;
     }
     case "net": {
-      // A fishing net settling over its target: sagging cords, fading in.
+      // a fishing net settling: a sagging bag of diamond mesh, fading in
       const drop = ease("out", Math.min(1, p));
-      const alpha = 0.55 * Math.min(1, p * 2) * (p > 1 ? Math.max(0.3, 1 - (p - 1)) : 1);
-      const top = y - r * 1.4 + drop * r * 0.6;
+      const alpha = 0.6 * Math.min(1, p * 2) * (p > 1 ? Math.max(0.35, 1 - (p - 1)) : 1);
+      const top = y - r * 1.2 + drop * r * 0.5;
+      const bottom = top + r * 1.3;
+      const bag = new Path2D();
+      bag.moveTo(x - r * 0.75, top);
+      bag.quadraticCurveTo(x, top + r * 0.12, x + r * 0.75, top);
+      bag.quadraticCurveTo(x + r * 1.05, top + r * 0.8, x + r * 0.5, bottom);
+      bag.quadraticCurveTo(x, bottom + r * 0.25, x - r * 0.5, bottom);
+      bag.quadraticCurveTo(x - r * 1.05, top + r * 0.8, x - r * 0.75, top);
+      ctx.save();
+      ctx.clip(bag);
       ctx.strokeStyle = `rgba(232, 214, 168, ${alpha})`;
-      ctx.lineWidth = 1.6;
-      for (let index = 0; index <= 6; index += 1) {
-        const k = index / 6;
-        const rowY = top + k * r * 1.4;
-        const half = r * (0.55 + k * 0.45);
+      ctx.lineWidth = 1.4;
+      const step = r * 0.22;
+      for (let k = -r * 2.4; k <= r * 2.4; k += step) {
         ctx.beginPath();
-        ctx.moveTo(x - half, rowY);
-        ctx.quadraticCurveTo(x, rowY + r * 0.16, x + half, rowY);
+        ctx.moveTo(x + k - r * 1.3, top);
+        ctx.quadraticCurveTo(x + k, top + r * 0.75, x + k + r * 1.3, bottom + r * 0.3);
+        ctx.moveTo(x + k + r * 1.3, top);
+        ctx.quadraticCurveTo(x + k, top + r * 0.75, x + k - r * 1.3, bottom + r * 0.3);
         ctx.stroke();
       }
-      for (let index = -4; index <= 4; index += 1) {
+      ctx.restore();
+      ctx.strokeStyle = `rgba(232, 214, 168, ${alpha})`;
+      ctx.lineWidth = 2.4;
+      ctx.stroke(bag);
+      // floats along the rim
+      ctx.fillStyle = `rgba(240, 220, 170, ${alpha})`;
+      for (let index = 0; index <= 4; index += 1) {
+        const k = index / 4;
         ctx.beginPath();
-        ctx.moveTo(x + index * r * 0.14, top);
-        ctx.quadraticCurveTo(x + index * r * 0.2, top + r * 0.8, x + index * r * 0.25, top + r * 1.45);
-        ctx.stroke();
+        ctx.arc(x - r * 0.75 + r * 1.5 * k, top + Math.sin(k * Math.PI) * r * 0.06, 3, 0, Math.PI * 2);
+        ctx.fill();
       }
       break;
     }

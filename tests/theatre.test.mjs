@@ -163,3 +163,47 @@ test("the painting is graded exactly like the page's CSS filter", async () => {
   // a warm colour loses some saturation but keeps its hue order
   assert.ok(pixels[8] > pixels[9] && pixels[9] > pixels[10]);
 });
+
+test("each painting's own life lives inside it", () => {
+  for (const [art, map] of Object.entries(ART_MAPS)) {
+    assert.ok((map.life ?? []).length > 0, `${art} has background life`);
+    for (const item of map.life ?? []) {
+      assert.ok(item.x >= 0 && item.x <= ART_WIDTH && item.y >= 0 && item.y <= ART_HEIGHT, `${art} ${item.kind}`);
+      if (item.y2 !== undefined) assert.ok(item.x2 >= 0 && item.x2 <= ART_WIDTH && item.y2 >= 0 && item.y2 <= ART_HEIGHT, `${art} ${item.kind} path`);
+    }
+  }
+});
+
+test("the crew act the choice out, each on their own free spot", () => {
+  const cut = buildCutscene({
+    sceneId: "s12",
+    artGroup: "sirens-storm",
+    focal: "24% 45%",
+    choiceLabel: "讓船員塞耳，將自己綁上桅杆",
+    fleetEvents: [{ type: "crew-joined", text: "x", crewId: "ligeia" }],
+  });
+  const final = actorsAt(cut, cut.duration);
+  const crew = final.filter((actor) => actor.id.startsWith("cast-"));
+  assert.ok(crew.length >= 1, "someone hauls the ropes");
+  assert.ok(crew.every((actor) => actor.pose === "pull" && Math.abs(actor.y - cut.spot.ground) <= cut.spot.figureH * 0.05 && actor.alpha === 1));
+  const xs = final.filter((actor) => actor.kind !== "soul").map((actor) => actor.x);
+  assert.equal(new Set(xs).size, xs.length, "no two figures stand on the same spot");
+  for (const x of xs) assert.ok(cut.spot.stand.includes(x));
+});
+
+test("crowded paintings stay uncluttered and herds never cross open water", () => {
+  const brawl = buildCutscene({ sceneId: "ci01", artGroup: "crew-rivalry", focal: "22% 50%", choiceLabel: "拔劍逼他退後" });
+  assert.equal(brawl.beats.filter((beat) => beat.actor?.id.startsWith("cast-")).length, 0);
+  const atSea = buildCutscene({ sceneId: "ag02", artGroup: "agamemnon", focal: "50% 42%", choiceLabel: "依古禮獻上牛群" });
+  assert.equal(atSea.beats.filter((beat) => beat.actor?.kind === "sheep" || beat.actor?.kind === "cow").length, 0);
+  const island = buildCutscene({ sceneId: "s08", artGroup: "islands", focal: "71% 52%", choiceLabel: "把牛群趕回草地" });
+  assert.ok(island.beats.some((beat) => beat.actor?.kind === "cow"), "Helios's cattle cross the island");
+});
+
+test("the endings have people in them", () => {
+  for (const id of ["e1", "e2", "e3", "e5", "e6"]) {
+    const cut = buildEnding(id);
+    const people = actorsAt(cut, cut.duration).filter((actor) => !["ship", "bird"].includes(actor.kind));
+    assert.ok(people.length > 0 && people.every((actor) => actor.alpha === 1), id);
+  }
+});
