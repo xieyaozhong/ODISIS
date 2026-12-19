@@ -601,6 +601,13 @@ h1:focus-visible {
   letter-spacing: 0.12em;
 }
 
+.manifest__lede {
+  margin: 8px 18px 6px;
+  color: rgba(238, 232, 219, 0.45);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+}
+
 .manifest-close {
   display: none;
   width: 34px;

@@ -20,7 +20,6 @@ import {
   buildSurvivorEpilogues,
   canRecruitCrew,
   CARGO_CAPACITY,
-  CARGO_CATALOG,
   CREW_BERTH_COSTS,
   CREW_CAPACITY,
   CREW_CATALOG,
@@ -61,6 +60,9 @@ import {
   type VoyageStats,
 } from "./choice-flow";
 import { StatHud } from "./StatHud";
+import { fleetChange } from "./ship/ship-layout.ts";
+import { ShipPanel, type ShipSelection } from "./ship/ShipPanel";
+import { ShipStrip } from "./ship/ShipStrip";
 import {
   playBowRelease,
   playChime,
@@ -5026,6 +5028,9 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [hydrated, setHydrated] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
+  // the ship as it stood just before the latest choice, to mark what changed
+  const [fleetBefore, setFleetBefore] = useState<{ crew: CrewRoster; cargo: CargoHold } | null>(null);
+  const [shipSelection, setShipSelection] = useState<ShipSelection>(null);
   const [selectedDismissals, setSelectedDismissals] = useState<CrewId[]>([]);
   const [soundOn, setSoundOn] = useState(true);
   const [theatreOn, setTheatreOn] = useState(true);
@@ -5237,10 +5242,27 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const dismissalPreview = state.pendingRecruitment?.phase === "selection"
     ? previewCrewDismissal(state, selectedDismissals)
     : null;
-  const cargoEntries = (Object.keys(CARGO_CATALOG) as ItemId[]).filter(
-    (itemId) => (state.cargo[itemId] ?? 0) > 0,
-  );
   const cargoSlots = occupiedCargoSlots(state);
+  const lastChange = fleetChange(fleetBefore, state);
+  const crewBonds = Object.fromEntries(
+    crewAboard.map((crewId) => [
+      crewId,
+      activeRelationshipsForCrew(state, crewId).map((relationship) =>
+        relationshipDisplayLabel(relationship, state.flags),
+      ),
+    ]),
+  ) as Partial<Record<CrewId, string[]>>;
+  // a selection that has left the ship (or been used up) quietly clears
+  const shipFocus: ShipSelection =
+    shipSelection === null || shipSelection === "captain"
+      ? shipSelection
+      : shipSelection in CREW_CATALOG
+        ? state.crew[shipSelection as CrewId] === "aboard"
+          ? shipSelection
+          : null
+        : (state.cargo[shipSelection as ItemId] ?? 0) > 0
+          ? shipSelection
+          : null;
   const endingId = scene.ending ? state.sceneId : null;
   const epilogueEndingId =
     endingId && ["e1", "e2", "e3", "e4", "e5"].includes(endingId)
@@ -5304,6 +5326,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const staging = Boolean(cutscene && theatreOn);
 
   function beginVoyage() {
+    setFleetBefore(null);
+    setShipSelection(null);
     updateCodex((entry) => {
       entry.voyages += 1;
       return true;
@@ -5339,6 +5363,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setShareStatus("分享結局");
     setManifestOpen(false);
     setSelectedDismissals([]);
+    setFleetBefore(null);
+    setShipSelection(null);
     setState(createInitialState());
   }
 
@@ -5369,6 +5395,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     const expectedSceneId = state.sceneId;
     playBowRelease();
     setManifestOpen(false);
+    setFleetBefore({ crew: state.crew, cargo: state.cargo });
     setState((current) => {
       if (current.sceneId !== expectedSceneId) return current;
       if (current.pendingConsequence || current.pendingRecruitment) return current;
@@ -5594,6 +5621,17 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           </header>
 
           <StatHud voyage={state} />
+          <ShipStrip
+            crew={state.crew}
+            cargo={state.cargo}
+            change={lastChange}
+            open={manifestOpen}
+            onOpen={() => {
+              setManifestOpen(true);
+              // tablets show the panel inline rather than as a drawer
+              document.getElementById("ship-manifest")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
 
           <aside
             className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
@@ -5615,12 +5653,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               </button>
             </header>
 
-            <div className="ship-figure" aria-hidden="true">
-              <span className="ship-figure__mast" />
-              <span className="ship-figure__sail" />
-              <span className="ship-figure__hull" />
-              <span className="ship-figure__wake" />
-            </div>
+            <p className="manifest__lede">船員區 · 貨艙區：點人或物品看詳情</p>
+            <ShipPanel
+              crew={state.crew}
+              cargo={state.cargo}
+              change={lastChange}
+              bonds={crewBonds}
+              selected={shipFocus}
+              onSelect={setShipSelection}
+              animate={!reducedMotion}
+            />
 
             <div className="stats" aria-label="旅程狀態">
               {(Object.keys(STAT_META) as StatKey[]).map((key) => {
@@ -5641,45 +5683,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               })}
             </div>
 
-            <section className="manifest-section crew-quarters" aria-labelledby="crew-title">
-              <div className="manifest-section__title">
-                <div>
-                  <span>CREW QUARTERS</span>
-                  <h3 id="crew-title">船員區</h3>
-                </div>
-                <strong>{crewBerths} / {CREW_CAPACITY} 船位</strong>
-              </div>
-              <div className="crew-list">
-                <article className="crew-card crew-card--captain">
-                  <span className="crew-card__sigil">王</span>
-                  <div>
-                    <strong>奧德修斯</strong>
-                    <small>船長 · 伊薩卡之王</small>
-                  </div>
-                  <i>船長</i>
-                </article>
-                {crewAboard.map((crewId) => {
-                  const crew = CREW_CATALOG[crewId];
-                  const relationships = activeRelationshipsForCrew(state, crewId);
-                  return (
-                    <article className="crew-card" data-kind={crew.kind} key={crewId} title={crew.trait}>
-                      <span className="crew-card__sigil">{crew.sigil}</span>
-                      <div>
-                        <strong>{crew.name}</strong>
-                        <small>{crew.role} · {crew.origin}</small>
-                        {relationships.length > 0 && (
-                          <small className="crew-card__bond">
-                            {relationships.map((relationship) =>
-                              relationshipDisplayLabel(relationship, state.flags),
-                            ).join(" · ")}
-                          </small>
-                        )}
-                      </div>
-                      <i>{CREW_BERTH_COSTS[crewId]} 席</i>
-                    </article>
-                  );
-                })}
-              </div>
+            {(fallenCrew.length > 0 || departedCrew.length > 0) && (
+            <section className="manifest-section crew-quarters" aria-label="未歸與離船">
               {fallenCrew.length > 0 && (
                 <div className="fallen-strip">
                   <span>未歸者</span>
@@ -5721,38 +5726,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 </div>
               )}
             </section>
-
-            <section className="manifest-section cargo-hold" aria-labelledby="cargo-title">
-              <div className="manifest-section__title">
-                <div>
-                  <span>CARGO HOLD</span>
-                  <h3 id="cargo-title">貨艙區</h3>
-                </div>
-                <strong>{cargoSlots} / {CARGO_CAPACITY}</strong>
-              </div>
-              <div className="cargo-grid">
-                {cargoEntries.map((itemId) => {
-                  const item = CARGO_CATALOG[itemId];
-                  const amount = state.cargo[itemId] ?? 0;
-                  return (
-                    <article className="cargo-slot" key={itemId} title={item.description}>
-                      <span>{item.sigil}</span>
-                      <div>
-                        <strong>{item.name}</strong>
-                        <small>{item.kind}</small>
-                      </div>
-                      {amount > 1 && <i>×{amount}</i>}
-                    </article>
-                  );
-                })}
-                {Array.from({ length: CARGO_CAPACITY - cargoSlots }, (_, index) => (
-                  <article className="cargo-slot cargo-slot--empty" key={"empty-" + index} aria-label="空貨位">
-                    <span>＋</span>
-                    <small>空貨位</small>
-                  </article>
-                ))}
-              </div>
-            </section>
+            )}
 
             <div className="wake-log" aria-label="最近的選擇">
               <span>航跡</span>
