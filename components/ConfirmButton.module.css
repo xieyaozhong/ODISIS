@@ -1,0 +1,35 @@
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.question {
+  flex-basis: 100%;
+  color: var(--paper-2);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.yes,
+.no {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+}
+
+.yes {
+  color: #f0906f;
+}
+
+.no {
+  color: var(--paper);
+}

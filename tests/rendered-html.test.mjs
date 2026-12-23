@@ -19,9 +19,11 @@ const EVENT_ART_FILES = [
 ];
 
 test("exports a complete Odyssey game shell", async () => {
-  const [html, component, layout, packageJson, styles, fleetEngine, socialCard] = await Promise.all([
+  const [html, component, landing, shipPanel, layout, packageJson, styles, fleetEngine, socialCard] = await Promise.all([
     readFile(new URL("dist/client/index.html", root), "utf8"),
     readFile(new URL("components/OdysseyGame.tsx", root), "utf8"),
+    readFile(new URL("components/Landing.tsx", root), "utf8"),
+    readFile(new URL("components/ship/ShipPanel.tsx", root), "utf8"),
     readFile(new URL("app/layout.tsx", root), "utf8"),
     readFile(new URL("package.json", root), "utf8"),
     readFile(new URL("app/globals.css", root), "utf8"),
@@ -32,7 +34,8 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(html, /<html lang="zh-Hant"/i);
   assert.match(html, /Odysseus/);
   assert.doesNotMatch(html, />ODISIS</);
-  assert.match(component, /戰爭結束了/);
+  assert.match(html, /戰爭結束了/);
+  assert.match(landing, /取材自荷馬史詩《奧德賽》/);
   assert.match(component, /取材自荷馬史詩《奧德賽》/);
   assert.match(component, /localStorage/);
   assert.match(component, /e1:/);
@@ -40,8 +43,8 @@ test("exports a complete Odyssey game shell", async () => {
   assert.match(component, /e3:/);
   assert.match(component, /e4:/);
   assert.match(component, /e5:/);
-  assert.match(component, /船員區/);
-  assert.match(component, /貨艙區/);
+  assert.match(shipPanel, /甲板/);
+  assert.match(shipPanel, /貨艙/);
   assert.match(component, /特殊招募/);
   assert.match(component, /odisis-voyage-v6/);
   assert.match(component, /odisis-voyage-v5/);
@@ -451,7 +454,7 @@ test("renders three crew dispatch operations with character-specific outcomes", 
     /type Choice = StandardChoice \| ConflictChoice \| DispatchChoice/,
   );
   assert.match(component, /<fieldset className="dispatch-choice"/);
-  assert.match(component, /CREW DISPATCH · 船員派遣/);
+  assert.match(component, /派遣\{source\.name\}/);
   assert.match(component, /className="dispatch-choice__grid"/);
   assert.match(component, /className="dispatch-choice__option"/);
   assert.match(
@@ -534,7 +537,7 @@ test("tracks five optional crew romances and renders surviving couples at ending
   assert.match(component, /function buildRomanceEpilogues\(/);
   assert.match(component, /^  ro01: \{/m);
   assert.match(component, /flags: \[pair\.flag, "romanceWitnessed"\]/);
-  assert.match(component, /className="romance-epilogues"/);
+  assert.match(component, /className="ending-section romance-epilogues"/);
   assert.match(component, /<h2 id="romance-title">甲板之後<\/h2>/);
   assert.match(component, /romanceEpilogues\.map\(\(romance\) =>/);
   assert.match(component, /phaeacianPairReunited/);
@@ -619,8 +622,9 @@ test("reveals each consequence in the current scene before advancing", async () 
 
   assert.match(component, /applyResolvedChoice/);
   assert.match(component, /continueFromConsequence/);
-  assert.match(component, /state\.pendingConsequence\.result/);
-  assert.match(component, /state\.pendingConsequence\.fleetEvents/);
+  assert.match(component, /const pending = state\.pendingConsequence/);
+  assert.match(component, /\{pending\.result\}/);
+  assert.match(component, /pending\.fleetEvents\.map/);
   assert.match(component, /continueFromConsequence\(current\)/);
   assert.doesNotMatch(component, /\{state\.lastResult && \(/);
   assert.doesNotMatch(component, /sceneId:\s*outcome\.next/);
@@ -659,7 +663,7 @@ test("plays the original score and a bowstring release on every choice", async (
     component.indexOf("function continueVoyage()"),
   );
   assert.match(chooseBody, /playBowRelease\(\)/);
-  assert.match(component, /setMusicActive\(state\.started \|\| trialOpen\)/);
+  assert.match(component, /setMusicActive\(sailing \|\| trialOpen\)/);
   assert.match(component, /setMusicTheme\(next\)/);
   assert.match(component, /odisis-sound-v1/);
   assert.match(component, /aria-pressed=\{on\}/);

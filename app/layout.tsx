@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { OPENING_DISPLAY, OPENING_TEXT, STORY_DISPLAY, STORY_TEXT } from "./font-ranges";
 import "./globals.css";
 
 const siteUrl = "https://xieyaozhong.github.io/ODISIS/";
@@ -53,15 +54,46 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#090c0f",
+  viewportFit: "cover",
+  themeColor: "#090d10",
   colorScheme: "dark",
 };
+
+// The game's own fonts (see scripts/build-fonts.mjs). iPhone and iPad have no
+// Chinese serif, so the page brings one. The opening page's characters are in
+// small files that are fetched right away; the story's load as they are used.
+const FONT_FACES = [
+  { family: "Odysseus Display", file: "display-opening", range: OPENING_DISPLAY, early: true },
+  { family: "Odysseus Display", file: "display", range: STORY_DISPLAY },
+  { family: "Odysseus Text", file: "text-opening", range: OPENING_TEXT, early: true },
+  { family: "Odysseus Text", file: "text", range: STORY_TEXT },
+  { family: "Odysseus Greek", file: "greek-latin", range: "U+20-7e,U+2013,U+2019,U+2212", early: true },
+  { family: "Odysseus Greek", file: "greek", range: "U+3b1-3c9" },
+];
+
+const fontUrl = (file: string) => `${basePath}/fonts/${file}.woff2`;
+
+const fontStyles = FONT_FACES.map(
+  ({ family, file, range }) =>
+    `@font-face{font-family:"${family}";src:url("${fontUrl(file)}") format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:${range}}`,
+).join("") + `:root{--paper-grain:url("${basePath}/images/paper.webp")}`;
+
+// A returning player goes straight back to the voyage; this keeps the title
+// page from flashing by while the saved game loads.
+const resumeScript = `try{if(JSON.parse(localStorage.getItem("odisis-voyage-v6")).started)document.documentElement.classList.add("resuming")}catch(e){}`;
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="zh-Hant">
+    <html lang="zh-Hant" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: resumeScript }} />
+        {FONT_FACES.filter((face) => face.early).map(({ file }) => (
+          <link key={file} rel="preload" as="font" type="font/woff2" crossOrigin="anonymous" href={fontUrl(file)} />
+        ))}
+        <style dangerouslySetInnerHTML={{ __html: fontStyles }} />
+      </head>
       <body>{children}</body>
     </html>
   );

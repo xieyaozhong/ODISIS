@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 const root = path.resolve(process.argv[2] ?? "dist/client");
-const skip = new Set(["sw.js", "_headers", "404.html", "index.rsc"]);
+const skip = new Set(["sw.js", "_headers", "404.html", "index.rsc", "fonts/OFL.txt"]);
 
 async function walk(dir) {
   const files = [];
@@ -53,7 +53,7 @@ self.addEventListener("activate", (event) => {
 });
 
 function smallerArt(url) {
-  const match = url.pathname.match(/^(.*\\/images\\/(?:events\\/[a-z-]+|odyssey-hero))\\.webp$/);
+  const match = url.pathname.match(/^(.*\\/images\\/events\\/[a-z-]+)\\.webp$/);
   return match ? new URL(match[1] + "-960.webp", url) : null;
 }
 

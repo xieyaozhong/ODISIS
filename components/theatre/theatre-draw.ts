@@ -5,7 +5,7 @@
 // in the painting's pixel space; added figures use the painting's own look —
 // near-black silhouettes with a thin bronze rim, at the painted scale.
 
-import { glow, INK, PAPER, seeded, type Ctx } from "../paper-draw.ts";
+import { glow, INK, inkGrain, PAPER, seeded, type Ctx } from "../paper-draw.ts";
 import { drawBat, drawBird, drawCow, drawDog, drawOwl, drawPerson, drawSeal, drawSheep, type FigureStyle } from "./silhouettes.ts";
 import { ART_HEIGHT, ART_WIDTH, coverCrop, type Life } from "./art-maps.ts";
 import { type ActorFrame, actorsAt, type Beat, type Cutscene, ease } from "./theatre-core.ts";
@@ -231,14 +231,19 @@ function drawLiving(ctx: Ctx, scene: Scene) {
     }
   });
 
-  // Engraved wave lines move over the painted water.
+  // Light catches the painted water in short engraved strokes that drift with
+  // the swell, never as a line across the whole picture.
   for (const [x0, y0, x1, y1] of map.sea) {
     const rows = Math.max(3, Math.round((y1 - y0) / 46));
     for (let row = 0; row < rows; row += 1) {
       const y = y0 + 20 + row * ((y1 - y0 - 20) / rows);
       const depth = row / rows;
-      ctx.strokeStyle = `rgba(205, 225, 228, ${0.05 + depth * 0.06})`;
-      ctx.lineWidth = 1.4 + depth * 1.8;
+      ctx.strokeStyle = `rgba(205, 225, 228, ${0.09 + depth * 0.08})`;
+      ctx.lineWidth = 1.3 + depth * 1.4;
+      ctx.lineCap = "round";
+      const stretch = 0.6 + depth;
+      ctx.setLineDash([34 * stretch, 96 * stretch, 12 * stretch, 150 * stretch, 22 * stretch, 118 * stretch]);
+      ctx.lineDashOffset = row * 173 + clock * (row % 2 === 0 ? 9 : -7) * (1 + depth);
       ctx.beginPath();
       for (let x = x0; x <= x1; x += 22) {
         const wave = Math.sin(x * 0.018 + clock * (1 + depth * 0.8) + row * 1.7) * (4 + depth * 9) * amp;
@@ -247,6 +252,8 @@ function drawLiving(ctx: Ctx, scene: Scene) {
       }
       ctx.stroke();
     }
+    ctx.setLineDash([]);
+    ctx.lineCap = "butt";
     if (amp > 1.6) {
       ctx.fillStyle = `rgba(6, 16, 22, ${Math.min(0.45, (amp - 1.6) * 0.22)})`;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -338,7 +345,7 @@ function drawBadge(ctx: Ctx, x: number, y: number, r: number, text: string, colo
   ctx.lineWidth = Math.max(2, r * 0.08);
   ctx.stroke();
   ctx.fillStyle = color;
-  ctx.font = `600 ${Math.round(r * 1.05)}px "Noto Serif TC", "Songti TC", serif`;
+  ctx.font = `${Math.round(r * 1.12)}px "Odysseus Text", "Noto Serif TC", "Songti TC", serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, x, y + r * 0.05);
@@ -353,6 +360,34 @@ const STYLE: Partial<Record<ActorFrame["kind"], FigureStyle>> = {
   giant: "giant",
   soul: "warrior",
 };
+
+let scratch: HTMLCanvasElement | null = null;
+
+/** One of the dead: drawn solid on the side, then laid down see-through in one
+ *  piece, so no limb shows through the body. */
+function drawShade(ctx: Ctx, x: number, ground: number, height: number, dir: 1 | -1, style: FigureStyle, time: number, alpha: number) {
+  const at = ctx.getTransform();
+  const box = { x: x - height * 0.7, y: ground - height * 1.35, width: height * 1.4, height: height * 1.42 };
+  scratch ??= document.createElement("canvas");
+  scratch.width = Math.max(1, Math.ceil(box.width * at.a));
+  scratch.height = Math.max(1, Math.ceil(box.height * at.d));
+  const pen = scratch.getContext("2d");
+  if (!pen) return;
+  pen.setTransform(at.a, 0, 0, at.d, -box.x * at.a, -box.y * at.d);
+  drawPerson(pen, { x, ground, height, dir, style, pose: "stand", time, prop: "none", fill: "#9fc3cd", rim: "#eaf5f7" });
+  // they thin out toward the feet
+  pen.globalCompositeOperation = "destination-in";
+  const fade = pen.createLinearGradient(0, ground - height, 0, ground);
+  fade.addColorStop(0, "#000");
+  fade.addColorStop(0.55, "rgba(0, 0, 0, 0.75)");
+  fade.addColorStop(1, "rgba(0, 0, 0, 0)");
+  pen.fillStyle = fade;
+  pen.fillRect(box.x, box.y, box.width, box.height);
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(scratch, box.x, box.y, box.width, box.height);
+  ctx.restore();
+}
 
 /** A steady per-actor offset so a group doesn't move in lockstep. */
 function phaseOf(id: string) {
@@ -399,33 +434,15 @@ function drawActor(ctx: Ctx, actor: ActorFrame, scene: Scene) {
   const height = size * (style === "giant" ? 1.25 : 1);
   const wind = scene.cutscene.beats.some((beat) => beat.fx === "wind" && scene.t >= beat.t && scene.t <= beat.t + beat.dur) ? -dir : 0;
   if (actor.kind === "soul") {
-    ctx.shadowColor = "rgba(200, 230, 238, 0.9)";
-    ctx.shadowBlur = 14;
-    drawPerson(ctx, {
-      x: actor.x,
-      ground: actor.y,
-      height,
-      dir,
-      style,
-      pose: "stand",
-      time,
-      fill: "rgba(200, 226, 234, 0.34)",
-      rim: "rgba(220, 240, 246, 0.55)",
-    });
-    ctx.shadowBlur = 0;
+    glow(ctx, actor.x, actor.y - height * 0.5, height * 0.8, "rgba(190, 226, 236, 0.7)", 0.3 * actor.alpha);
+    drawShade(ctx, actor.x, actor.y, height, dir, style, time, 0.62);
   } else {
     // a soft contact shadow so the figure stands on the painted ground
     ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
     ctx.beginPath();
     ctx.ellipse(actor.x, actor.y, height * 0.17, height * 0.025, 0, 0, Math.PI * 2);
     ctx.fill();
-    if (actor.tone) glow(ctx, actor.x, actor.y - height * 0.55, height * 0.6, actor.tone, 0.22);
-    drawPerson(ctx, { x: actor.x, ground: actor.y, height, dir, style, pose, time, fill: SILHOUETTE, rim, target: actor.target, wind });
-  }
-  if (actor.sigil && actor.alpha > 0.4) {
-    const r = Math.max(11, height * 0.075);
-    ctx.globalAlpha = actor.alpha * 0.9;
-    drawBadge(ctx, actor.x, actor.y - height * 1.3 - r * 0.2, r, actor.sigil, actor.tone ?? GOLD);
+    drawPerson(ctx, { x: actor.x, ground: actor.y, height, dir, style, pose, time, fill: inkGrain(ctx), rim, target: actor.target, wind });
   }
   ctx.restore();
 }
@@ -492,7 +509,7 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
       }
       break;
     case "glow": {
-      const fade = p < 0.3 ? p / 0.3 : p <= 1 ? 1 : Math.max(0.45, 1 - (p - 1) * 0.8);
+      const fade = p < 0.3 ? p / 0.3 : p <= 1 ? 1 : Math.max(beat.to ?? 0.45, 1 - (p - 1) * 0.8);
       glow(ctx, x, y, r, beat.color ?? GOLD, 0.5 * fade);
       break;
     }
@@ -588,7 +605,7 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
       // The painted sky itself darkens, fading out toward the horizon.
       const bottom = map.sky[3] + 120;
       const shade = ctx.createLinearGradient(0, 0, 0, bottom);
-      shade.addColorStop(0, `rgba(3, 6, 8, ${0.4 * ease("out", Math.min(1, p))})`);
+      shade.addColorStop(0, `rgba(3, 6, 8, ${0.3 * ease("out", Math.min(1, p))})`);
       shade.addColorStop(1, "rgba(3, 6, 8, 0)");
       ctx.fillStyle = shade;
       ctx.fillRect(0, 0, ART_WIDTH, bottom);
@@ -646,14 +663,9 @@ function drawEffect(ctx: Ctx, beat: Beat, scene: Scene) {
         if (local > 1.6) continue;
         const gx = x + lane + Math.sin(clock * 1.6 + index) * 14;
         const gy = y - local * 140 - rise;
-        ctx.globalAlpha = Math.max(0, 0.55 - local * 0.33);
-        ctx.fillStyle = "#cfe4ea";
-        ctx.beginPath();
-        ctx.arc(gx, gy, 14, Math.PI, 0);
-        ctx.quadraticCurveTo(gx + 18, gy + 40, gx + Math.sin(clock * 5 + index) * 6, gy + 60);
-        ctx.quadraticCurveTo(gx - 18, gy + 40, gx - 14, gy);
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        const alpha = Math.min(1, local * 4) * Math.max(0, 0.6 - local * 0.37);
+        if (alpha <= 0.01) continue;
+        drawShade(ctx, gx, gy + 60, 96, index % 2 === 0 ? 1 : -1, index % 3 === 1 ? "woman" : "sailor", clock + index, alpha);
       }
       break;
     }
@@ -955,7 +967,7 @@ export type RenderOptions = {
   /** Canvas size in device pixels. */
   width: number;
   height: number;
-  /** The scene's painting, graded like the page's own <img>. */
+  /** The scene's painting, or null to draw only what moves, on a clear canvas. */
   image: CanvasImageSource | null;
   /** Slow camera push-in (off for reduced motion). */
   move: boolean;
@@ -981,7 +993,6 @@ export function renderCutscene(ctx: Ctx, cutscene: Cutscene, t: number, clock: n
   const jitterX = shake ? Math.sin(t * 90) * shake : 0;
   const jitterY = shake ? Math.cos(t * 70) * shake * 0.6 : 0;
   ctx.setTransform(camera.scale, 0, 0, camera.scale, (jitterX - camera.x) * camera.scale, (jitterY - camera.y) * camera.scale);
-  // The painting arrives already graded like the page's <img> (see grade.ts).
   if (options.image) ctx.drawImage(options.image, 0, 0, ART_WIDTH, ART_HEIGHT);
   drawLiving(ctx, scene);
   for (const beat of cutscene.beats) if (UNDER_FX.has(beat.fx)) drawEffect(ctx, beat, scene);
@@ -991,12 +1002,15 @@ export function renderCutscene(ctx: Ctx, cutscene: Cutscene, t: number, clock: n
   }
   ctx.restore();
 
-  // Screen-space mood: tints hold once they arrive, flashes are brief.
+  // Screen-space mood: a tint swells with its moment, then mostly clears so the
+  // last tableau is as rich as the painting. Flashes are brief.
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (const beat of cutscene.beats) {
     if (beat.fx === "tint" && t >= beat.t) {
-      ctx.globalAlpha = (beat.to ?? 0.2) * ease("inout", Math.min(1, progress(beat, t) * 1.5));
+      const since = (options.move ? clock : Number.POSITIVE_INFINITY) - beat.t - beat.dur;
+      const settled = beat.hold ? 1 : 1 - 0.7 * ease("inout", Math.min(1, Math.max(0, since / 1.8)));
+      ctx.globalAlpha = (beat.to ?? 0.2) * ease("inout", Math.min(1, progress(beat, t) * 1.5)) * settled;
       ctx.fillStyle = beat.color ?? "#000";
       ctx.fillRect(0, 0, options.width, options.height);
     }
@@ -1007,10 +1021,14 @@ export function renderCutscene(ctx: Ctx, cutscene: Cutscene, t: number, clock: n
     }
   }
   ctx.globalAlpha = 1;
+  if (!options.image) {
+    ctx.restore();
+    return;
+  }
   const reach = Math.max(options.width, options.height);
   const vignette = ctx.createRadialGradient(options.width / 2, options.height / 2, reach * 0.3, options.width / 2, options.height / 2, reach * 0.72);
   vignette.addColorStop(0, "rgba(0,0,0,0)");
-  vignette.addColorStop(1, "rgba(0,0,0,0.42)");
+  vignette.addColorStop(1, "rgba(0,0,0,0.24)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, options.width, options.height);
   ctx.restore();

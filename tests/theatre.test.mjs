@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { ART_HEIGHT, ART_MAPS, ART_WIDTH, coverCrop, parseFocal, spotFor } from "../components/theatre/art-maps.ts";
-import { actorsAt, buildCutscene, buildEnding, ENDING_IDS, motifsFor } from "../components/theatre/theatre-core.ts";
+import { actorsAt, buildCutscene, buildEnding, ENDING_IDS, motifsFor, stillOf } from "../components/theatre/theatre-core.ts";
 
 const component = await readFile(new URL("../components/OdysseyGame.tsx", import.meta.url), "utf8");
+const menu = await readFile(new URL("../components/VoyageMenu.tsx", import.meta.url), "utf8");
 // Every scene's painting and focal point, straight from the scene data.
 const SCENE_ART = [...component.matchAll(/\n {2}([a-z]+\d+): \{[\s\S]*?art: \{\s*file: "([a-z-]+)",[\s\S]*?focal: "([^"]+)"/g)].map(
   ([, id, art, focal]) => ({ id, art, focal }),
@@ -41,7 +42,7 @@ test("every painting's anchors sit inside the painting", () => {
       assert.ok(within(spot.hero.x, spot.hero.y), `${art} hero`);
       assert.ok(within(spot.other.x, spot.other.y), `${art} other`);
       assert.ok(spot.ground > 0 && spot.ground <= ART_HEIGHT, `${art} ground`);
-      assert.ok(spot.figureH >= 60 && spot.figureH <= 520, `${art} figure height`);
+      assert.ok(spot.figureH >= 40 && spot.figureH <= 520, `${art} figure height`);
       for (const x of spot.stand) assert.ok(within(x, spot.ground), `${art} stand ${x}`);
     }
     for (const [x, y] of map.fires) assert.ok(within(x, y), `${art} fire`);
@@ -55,8 +56,9 @@ test("every scene's action happens where the page is looking, on desktop and pho
     assert.ok(ART_MAPS[art], `${id} has an anchor map for ${art}`);
     const spot = spotFor(art, parseFocal(focal).x);
     for (const [width, height] of [
-      [860, 330],
-      [360, 250],
+      [1100, 504],
+      [820, 506],
+      [390, 287],
     ]) {
       const crop = coverCrop(width, height, parseFocal(focal));
       assert.ok(inside(spot.hero, crop, 40), `${id} hero visible at ${width}×${height}`);
@@ -135,7 +137,8 @@ test("cutscenes play on the scene's own image, with a toggle and replay", () => 
   assert.match(component, /ref=\{artImageRef\}/);
   assert.match(component, /imageRef=\{artImageRef\}/);
   assert.match(component, /odisis-theatre-v1/);
-  assert.match(component, /演出：\{theatreOn \? "開" : "關"\}/);
+  assert.match(menu, /演出：\{theatreOn \? "開" : "關"\}/);
+  assert.match(component, /onTheatre=\{toggleTheatre\}/);
   assert.match(component, /重播/);
   assert.match(component, /prefers-reduced-motion: reduce/);
 });
@@ -146,22 +149,44 @@ test("the sea's answer rises where the page is looking", () => {
     const cut = buildCutscene({ sceneId: id, artGroup: art, focal, choiceLabel: "……", statChanges: { wrath: 2 } });
     const trident = cut.beats.find((beat) => beat.fx === "trident");
     assert.ok(trident, id);
-    const crop = coverCrop(860, 330, parseFocal(focal));
+    const crop = coverCrop(1100, 504, parseFocal(focal));
     assert.ok(trident.x >= crop.x - 60 && trident.x <= crop.x + crop.width + 60, `${id} trident in view`);
     assert.ok(trident.y + trident.r * 0.2 - trident.r * 1.7 - trident.r * 0.24 > 0, `${id} prongs inside the painting`);
   }
 });
 
-test("the painting is graded exactly like the page's CSS filter", async () => {
-  const { gradePixels } = await import("../components/theatre/grade.ts");
-  const pixels = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 200, 80, 40, 255]);
-  gradePixels(pixels);
-  // white: contrast 1.08 clamps to 1, then brightness 0.86
-  assert.deepEqual([...pixels.slice(0, 4)], [219, 219, 219, 255]);
-  // black: contrast pulls it below 0 → 0
-  assert.deepEqual([...pixels.slice(4, 8)], [0, 0, 0, 255]);
-  // a warm colour loses some saturation but keeps its hue order
-  assert.ok(pixels[8] > pixels[9] && pixels[9] > pixels[10]);
+test("the page and the cutscene show the same painting, untouched", async () => {
+  // The tone is baked into the files (scripts/build-art.py): a filter on the
+  // <img> alone would make the picture jump when the cutscene takes over.
+  const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const art = styles.slice(styles.indexOf(".event-art > img {"), styles.indexOf(".living-canvas"));
+  assert.ok(art.length > 50);
+  assert.doesNotMatch(art, /filter/);
+  // and both start from the same slight enlargement
+  const draw = await readFile(new URL("../components/theatre/theatre-draw.ts", import.meta.url), "utf8");
+  assert.match(art, /scale\(1\.012\)/);
+  assert.match(draw, /const zoom = 1\.012 \+/);
+});
+
+test("a painting can simply live, with nothing happening on it", () => {
+  for (const [art, map] of Object.entries(ART_MAPS)) {
+    const still = stillOf(art, "50% 40%");
+    assert.equal(still.map, map);
+    assert.deepEqual(still.focal, { x: 0.5, y: 0.4 });
+    assert.equal(still.beats.length + still.cast.length, 0);
+  }
+});
+
+test("newcomers walk in looking like themselves", () => {
+  const arrival = (crewId) => {
+    const cut = buildCutscene({ sceneId: "s01", artGroup: "departure", focal: "50% 48%", choiceLabel: "……", fleetEvents: [{ type: "crew-joined", text: "x", crewId }] });
+    return actorsAt(cut, cut.duration).find((actor) => actor.id === "joined-0").kind;
+  };
+  assert.equal(arrival("mentes"), "elder");
+  assert.equal(arrival("circe"), "woman");
+  assert.equal(arrival("polyphemus"), "giant");
+  assert.equal(arrival("neoptolemus"), "crew");
+  assert.equal(arrival("polites"), "sailor");
 });
 
 test("each painting's own life lives inside it", () => {

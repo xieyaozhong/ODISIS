@@ -1,0 +1,80 @@
+.menu {
+  position: relative;
+}
+
+.toggle {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 12;
+  width: min(300px, calc(100vw - 32px));
+  padding: 8px 0;
+  background: var(--ink) var(--paper-grain);
+  box-shadow: 0 0 0 1px rgba(227, 186, 121, 0.28), 0 24px 60px rgba(0, 0, 0, 0.6);
+  animation: open 200ms ease-out;
+  transform-origin: top right;
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.item {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.item small {
+  color: var(--paper-3);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+}
+
+.item:hover {
+  background: rgba(227, 186, 121, 0.09);
+}
+
+.item:focus-visible {
+  outline-offset: -3px;
+}
+
+.restart {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(227, 186, 121, 0.2);
+}
+
+/* the question replaces the button in the same place */
+.restart > span {
+  padding: 10px 20px 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}

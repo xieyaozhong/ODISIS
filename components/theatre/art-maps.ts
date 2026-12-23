@@ -78,7 +78,7 @@ export const ART_MAPS: Record<string, ArtMap> = {
       { kind: "gull", x: 640, y: 330, x2: 980, y2: 262, size: 26, period: 12, phase: 0.7 },
     ],
     spots: [
-      { fx: 0.5, hero: { x: 605, y: 420 }, other: { x: 1120, y: 340 }, ground: 552, figureH: 230, stand: [500, 455, 410] },
+      { fx: 0.5, hero: { x: 605, y: 420 }, other: { x: 1120, y: 340 }, ground: 584, figureH: 236, stand: [486, 436, 386] },
       { fx: 0.15, hero: { x: 150, y: 520 }, other: { x: 560, y: 430 }, ground: 585, figureH: 150, stand: [240, 300, 190] },
     ],
   },
@@ -151,7 +151,7 @@ export const ART_MAPS: Record<string, ArtMap> = {
     spots: [
       { fx: 0.25, hero: { x: 300, y: 700 }, other: { x: 607, y: 157 }, ground: 830, figureH: 170, stand: [420, 220, 520] },
       { fx: 0.5, hero: { x: 420, y: 730 }, other: { x: 607, y: 157 }, ground: 840, figureH: 170, stand: [540, 330, 640] },
-      { fx: 0.66, hero: { x: 1380, y: 640 }, other: { x: 1000, y: 290 }, ground: 690, figureH: 60, stand: [1340, 1420, 1300] },
+      { fx: 0.66, hero: { x: 1400, y: 690 }, other: { x: 1000, y: 290 }, ground: 717, figureH: 48, stand: [1452, 1472, 1430] },
     ],
   },
   "giant-hunger": {

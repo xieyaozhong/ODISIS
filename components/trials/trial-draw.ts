@@ -34,7 +34,7 @@ import {
 function banner(ctx: Ctx, width: number, y: number, text: string) {
   if (!text) return;
   ctx.save();
-  ctx.font = '600 26px "Noto Serif TC", "Songti TC", serif';
+  ctx.font = '28px "Odysseus Text", "Noto Serif TC", "Songti TC", serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const metrics = ctx.measureText(text);

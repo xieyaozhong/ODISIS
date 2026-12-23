@@ -1,90 +1,133 @@
-.strip {
+.dock {
   display: none;
 }
 
 @media (max-width: 1040px) {
-  .strip {
+  .dock {
+    position: fixed;
+    z-index: 20;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
+    height: calc(var(--dock) + env(safe-area-inset-bottom, 0px));
     align-items: center;
-    gap: 8px;
-    width: min(680px, 100%);
-    margin: 10px auto 0;
-    padding: 7px 10px;
-    overflow: hidden;
-    border: 1px solid rgba(238, 232, 219, 0.16);
-    background: linear-gradient(145deg, rgba(20, 28, 33, 0.94), rgba(7, 10, 13, 0.9));
+    padding: 0 max(18px, env(safe-area-inset-right)) env(safe-area-inset-bottom, 0px) max(18px, env(safe-area-inset-left));
+    border: 0;
+    background: var(--ink) var(--paper-grain);
+    box-shadow: 0 -1px 0 var(--line), 0 -14px 26px -6px var(--ink);
     color: var(--paper);
-    text-align: left;
     cursor: pointer;
+    gap: 14px;
+    text-align: left;
   }
 }
 
-.label {
-  flex: none;
-  color: rgba(238, 232, 219, 0.5);
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
-}
-
-.row {
+.people,
+.items {
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
   min-width: 0;
+  align-items: center;
 }
 
-.person,
-.item {
-  --accent: var(--bronze-bright);
+.people {
+  flex: none;
+}
+
+/* the portraits overlap like cups on a shelf */
+.person {
+  position: relative;
+  margin-left: -9px;
+}
+
+.items {
+  overflow: hidden;
+  flex-wrap: wrap;
+  height: 26px;
+  gap: 5px;
+}
+
+.items i {
   position: relative;
   display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  background: rgba(5, 8, 11, 0.6);
-  color: var(--accent);
-  font-family: var(--font-serif);
-  font-size: 0.66rem;
-  font-style: normal;
-}
-
-.item {
-  border-color: rgba(225, 182, 117, 0.6);
-  border-radius: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  background: rgba(227, 186, 121, 0.14);
   color: var(--bronze-bright);
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  font-style: normal;
+  line-height: 1;
+  place-items: center;
 }
 
 .person[data-fresh]::after,
-.item[data-fresh]::after {
-  content: "";
+.items i[data-fresh]::after {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 8px;
-  height: 8px;
+  top: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #8fd0a5;
-  box-shadow: 0 0 0 2px rgba(7, 10, 13, 0.9);
+  background: #a6d5b4;
+  box-shadow: 0 0 0 2px var(--ink);
+  content: "";
 }
 
-.divider {
+.rest {
+  display: none;
+  color: var(--bronze-bright);
+  font-family: var(--font-greek);
+  font-size: 0.95rem;
+}
+
+.open {
+  display: inline-flex;
   flex: none;
-  width: 1px;
-  height: 22px;
-  background: rgba(238, 232, 219, 0.2);
-}
-
-.none {
-  color: rgba(238, 232, 219, 0.4);
-  font-size: 0.62rem;
-}
-
-.more {
-  flex: none;
+  align-items: center;
   margin-left: auto;
   color: var(--bronze-bright);
-  font-size: 0.62rem;
-  letter-spacing: 0.08em;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  gap: 4px;
+}
+
+.open svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 520px) {
+  .dock canvas {
+    --tondo: 32px !important;
+  }
+
+  /* a full crew closes ranks so the hold stays in view */
+  .person {
+    margin-left: min(-11px, calc(118px / max(var(--spread), 1) - 32px));
+  }
+
+  .items i:nth-of-type(n + 4) {
+    display: none;
+  }
+
+  .rest {
+    display: inline;
+  }
+
+  .items i {
+    width: 24px;
+    height: 24px;
+    font-size: 0.88rem;
+  }
+
+  .items {
+    height: 24px;
+    gap: 4px;
+  }
+
+  .open {
+    font-size: 0.92rem;
+  }
 }

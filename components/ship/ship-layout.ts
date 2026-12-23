@@ -12,6 +12,7 @@ import {
   type CrewRoster,
   type ItemId,
 } from "../fleet-engine.ts";
+import { CREW_POSE, CREW_STYLE } from "../crew/crew-figures.ts";
 import type { FigureStyle, Pose } from "../theatre/silhouettes.ts";
 
 /** The ship is drawn on a 640 × 420 stage, prow to the right. */
@@ -27,36 +28,6 @@ export const CAPTAIN_X = 572;
 
 /** The hold window cut into the hull, two shelves of four. */
 export const HOLD = { x: 132, y: 222, width: 376, height: 96, columns: 4, rows: 2 };
-
-const STYLE: Record<CrewId, FigureStyle> = {
-  eurylocus: "warrior",
-  polites: "sailor",
-  perimedes: "sailor",
-  elpenor: "sailor",
-  eurybates: "sailor",
-  antiphus: "warrior",
-  ianthe: "woman",
-  polyphemus: "giant",
-  circe: "woman",
-  ligeia: "woman",
-  nausithous: "sailor",
-  cassandra: "woman",
-  eidothea: "woman",
-  mentes: "elder",
-  neoptolemus: "warrior",
-  nausicaa: "woman",
-  telemachus: "sailor",
-};
-
-/** A little of each person's work shows in how they stand. */
-const POSE: Partial<Record<CrewId, Pose>> = {
-  perimedes: "row",
-  polites: "point",
-  elpenor: "pull",
-  nausithous: "point",
-  mentes: "stand",
-  cassandra: "pointUp",
-};
 
 export type DeckFigure = {
   id: CrewId | "captain";
@@ -100,14 +71,14 @@ export function deckLayout(crew: CrewRoster): DeckLayout {
     if (berths.length === 0) break;
     next += cost;
     const x = berths.reduce((sum, index) => sum + BERTH_X[index], 0) / berths.length;
-    const style = STYLE[crewId];
+    const style = CREW_STYLE[crewId];
     figures.push({
       id: crewId,
       x,
       ground: DECK_Y,
       height: style === "giant" ? 96 : 70,
       style,
-      pose: POSE[crewId] ?? "stand",
+      pose: CREW_POSE[crewId] ?? "stand",
       // everyone faces the bow except those working the stern
       dir: crewId === "perimedes" ? -1 : 1,
       accent: CREW_CATALOG[crewId].accent,

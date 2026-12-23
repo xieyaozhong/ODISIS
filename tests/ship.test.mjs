@@ -49,7 +49,7 @@ test("the last choice's changes are what get marked as new", () => {
   assert.deepEqual(fleetChange(null, now), { joined: [], lost: [], gained: [], spent: [] });
 });
 
-test("the ship panel is in the game, with a strip for phones", async () => {
+test("the ship panel is in the game, with a dock for phones and tablets", async () => {
   const component = await readFile(new URL("../components/OdysseyGame.tsx", import.meta.url), "utf8");
   assert.match(component, /<ShipPanel/);
   assert.match(component, /<ShipStrip/);

@@ -1,23 +1,21 @@
 .panel {
   display: grid;
-  gap: 10px;
-  padding: 4px 14px 14px;
+  gap: 18px;
 }
 
 .stage {
   position: relative;
-  aspect-ratio: 640 / 420;
   overflow: hidden;
-  border: 1px solid rgba(238, 232, 219, 0.14);
+  aspect-ratio: 640 / 420;
   background: #0a161b;
 }
 
 .canvas {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
 }
 
 /* invisible tap targets laid over the drawing */
@@ -25,7 +23,6 @@
   position: absolute;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -36,212 +33,263 @@
   outline-offset: 1px;
 }
 
-.gauge {
-  position: absolute;
-  padding: 2px 6px;
-  border: 1px solid rgba(238, 232, 219, 0.14);
-  background: rgba(5, 8, 10, 0.72);
-  color: rgba(238, 232, 219, 0.66);
-  font-size: 0.56rem;
-  letter-spacing: 0.08em;
-  pointer-events: none;
-}
-
-.gauge b {
-  color: var(--bronze-bright);
-  font-weight: 600;
-}
-
-.gauge[data-side="deck"] {
-  top: 6px;
-  right: 6px;
-}
-
-.gauge[data-side="hold"] {
-  bottom: 6px;
-  left: 6px;
-}
-
+/* what the last choice changed, in words */
 .change {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
   margin: 0;
-  font-size: 0.66rem;
-}
-
-.change span {
-  color: rgba(238, 232, 219, 0.48);
-  letter-spacing: 0.08em;
+  color: var(--paper-3);
+  font-size: 0.86rem;
+  line-height: 1.8;
 }
 
 .change em {
-  padding: 1px 6px;
-  border: 1px solid rgba(124, 196, 150, 0.4);
-  color: #a9dbb8;
+  margin-left: 0.8em;
+  color: #a6d5b4;
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
   font-style: normal;
+  white-space: nowrap;
 }
 
 .change em[data-tone="out"] {
-  border-color: rgba(206, 112, 96, 0.4);
-  color: #e0a093;
+  color: #f0a08a;
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.chip {
-  --accent: var(--bronze-bright);
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 3px 8px 3px 3px;
-  border: 1px solid rgba(238, 232, 219, 0.14);
-  background: rgba(5, 8, 11, 0.42);
-  color: rgba(238, 232, 219, 0.82);
-  font-family: var(--font-serif);
-  font-size: 0.7rem;
-  cursor: pointer;
-}
-
-.chip i {
+.lists {
   display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  color: var(--accent);
-  font-size: 0.68rem;
-  font-style: normal;
+  align-content: start;
+  gap: 20px;
 }
 
-.chip[data-kind="item"] i {
-  border-radius: 4px;
-}
-
-.chip small {
+.heading {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 10px;
   color: var(--bronze-bright);
-  font-family: var(--font-sans);
-  font-size: 0.6rem;
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 400;
+  gap: 12px;
 }
 
-.chip[data-active] {
-  border-color: var(--accent);
-  background: rgba(225, 182, 117, 0.1);
+.heading span {
+  color: var(--paper-3);
+  font-size: 0.86rem;
+}
+
+.people {
+  display: grid;
+  gap: 12px 4px;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+}
+
+.person {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  justify-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper-2);
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 0.8rem;
+  gap: 6px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.person canvas {
+  border-radius: 50%;
+  transition: box-shadow 160ms ease;
+}
+
+.person[aria-pressed="true"] {
   color: var(--paper);
 }
 
-.chip[data-fresh]::after {
-  content: "新";
-  position: absolute;
-  top: -7px;
-  right: -5px;
+.person[aria-pressed="true"] canvas {
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--bronze-bright);
+}
+
+.items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.item {
+  position: relative;
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper-2);
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  gap: 8px;
+}
+
+.item i,
+.seal {
   display: grid;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  border-radius: 50%;
-  background: #c9894a;
-  color: #1a0f06;
-  font-size: 0.5rem;
-  font-weight: 700;
-  animation: fresh-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes fresh-pulse {
-  50% {
-    box-shadow: 0 0 0 4px rgba(225, 182, 117, 0.18);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chip[data-fresh]::after {
-    animation: none;
-  }
-}
-
-.empty,
-.hint {
-  margin: 0;
-  color: rgba(238, 232, 219, 0.5);
-  font-size: 0.68rem;
-  line-height: 1.6;
-}
-
-.detail {
-  --accent: var(--bronze-bright);
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid rgba(238, 232, 219, 0.14);
-  border-left: 2px solid var(--accent);
-  background: rgba(5, 8, 11, 0.5);
-}
-
-.detail > i {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  color: var(--accent);
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 3px;
+  background: rgba(227, 186, 121, 0.14);
+  color: var(--bronze-bright);
   font-family: var(--font-serif);
   font-size: 1rem;
   font-style: normal;
+  line-height: 1;
+  place-items: center;
+  transition: background 160ms ease, color 160ms ease;
 }
 
-.detail[data-kind="item"] > i {
-  border-radius: 6px;
+.item small {
+  color: var(--bronze-bright);
+}
+
+.item[aria-pressed="true"] {
+  color: var(--paper);
+}
+
+.item[aria-pressed="true"] i {
+  background: var(--bronze-bright);
+  color: #1a120a;
+}
+
+.person[data-fresh]::after,
+.item[data-fresh]::after {
+  position: absolute;
+  top: -4px;
+  left: calc(50% + 12px);
+  display: grid;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #a6d5b4;
+  box-shadow: 0 0 0 2px var(--ink);
+  color: #10231a;
+  content: "新";
+  font-family: var(--font-serif);
+  font-size: 0.72rem;
+  line-height: 1;
+  place-items: center;
+}
+
+.item[data-fresh]::after {
+  left: 16px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--paper-3);
+  font-size: 0.86rem;
+  line-height: 1.7;
+}
+
+/* stays in view at the foot of the panel, whatever was tapped above */
+.detail {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: grid;
+  align-items: start;
+  padding: 16px 0 18px;
+  background: var(--ink) var(--paper-grain);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -18px 22px -8px var(--ink);
+  gap: 16px;
+  grid-template-columns: auto minmax(0, 1fr);
+  animation: detail-in 240ms ease both;
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.seal {
+  width: 60px;
+  height: 60px;
+  font-size: 1.9rem;
 }
 
 .detail h4 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
   margin: 0;
   color: var(--paper);
-  font-family: var(--font-serif);
-  font-size: 0.92rem;
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 1.22rem;
+  font-weight: 400;
+  line-height: 1.4;
 }
 
 .detail h4 small {
   color: var(--bronze-bright);
-  font-size: 0.7rem;
+  font-size: 0.9rem;
 }
 
 .detail p {
   margin: 4px 0 0;
-  color: rgba(238, 232, 219, 0.74);
-  font-size: 0.7rem;
-  line-height: 1.6;
+  color: var(--paper-2);
+  font-size: 0.9rem;
+  line-height: 1.75;
 }
 
 .detail .meta {
-  margin-top: 2px;
-  color: rgba(238, 232, 219, 0.5);
-  font-size: 0.62rem;
-  letter-spacing: 0.04em;
+  color: var(--paper-3);
 }
 
-.bonds {
-  color: var(--bronze-bright) !important;
+.detail .bonds {
+  color: #e6a3bd;
 }
 
 .newTag {
-  padding: 0 5px;
-  border: 1px solid rgba(124, 196, 150, 0.5);
-  color: #a9dbb8;
+  margin-left: 10px;
+  color: #a6d5b4;
   font-family: var(--font-sans);
-  font-size: 0.56rem;
+  font-size: 0.8rem;
+}
+
+/* The sheet on a tablet: the ship on the left, the lists beside it. */
+@media (min-width: 700px) and (max-width: 1040px) {
+  .panel {
+    align-items: start;
+    gap: 18px 32px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    /* a long list stretches the last row only, never the ones beside it */
+    grid-template-rows: auto auto auto 1fr;
+  }
+
+  .stage,
+  .change,
+  .detail,
+  .panel > .hint {
+    grid-column: 1;
+  }
+
+  .detail {
+    position: static;
+    padding-top: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .lists {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail {
+    animation: none;
+  }
 }

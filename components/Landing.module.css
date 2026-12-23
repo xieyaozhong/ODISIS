@@ -1,0 +1,246 @@
+/* The opening painting, a band of waves, then one line of plain text: the same
+   three registers as every page of the voyage. */
+.landing {
+  display: grid;
+  min-height: 100svh;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+
+.scene {
+  position: relative;
+  grid-area: 1 / 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.painting {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.012);
+}
+
+/* night gathers over the open water, where the words go */
+.scene::after {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(9, 13, 16, 0.7), rgba(9, 13, 16, 0) 96px),
+    radial-gradient(82% 74% at 86% 104%, rgba(9, 13, 16, 0.94), rgba(9, 13, 16, 0.74) 42%, rgba(9, 13, 16, 0) 78%);
+  content: "";
+  pointer-events: none;
+}
+
+.top {
+  z-index: 2;
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  align-self: start;
+  justify-content: space-between;
+  padding: max(8px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) 0 max(28px, env(safe-area-inset-left));
+}
+
+.words {
+  z-index: 1;
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  width: min(640px, 47vw);
+  padding: 88px clamp(28px, 4.4vw, 80px) clamp(24px, 4.6vh, 56px) 0;
+}
+
+.words h1 {
+  margin: 0;
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: clamp(2.3rem, 4.1vw, 4.5rem);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.24;
+  white-space: nowrap;
+  text-shadow: 0 2px 26px rgba(4, 7, 9, 0.8);
+}
+
+.words h1 span {
+  display: block;
+}
+
+.lede {
+  max-width: 31em;
+  margin: 14px 0 0;
+  color: var(--paper-2);
+  font-family: var(--font-serif);
+  font-size: clamp(1rem, 1.25vw, 1.15rem);
+  line-height: 1.95;
+  text-shadow: 0 1px 14px rgba(4, 7, 9, 0.9);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 26px;
+  margin-top: 22px;
+}
+
+.saved {
+  margin: 0;
+  color: var(--paper-2);
+  font-size: 0.88rem;
+}
+
+.again {
+  min-height: 44px;
+  margin-left: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bronze-bright);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.saved > span {
+  margin-top: 6px;
+}
+
+.shelf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 clamp(20px, 2.6vw, 40px);
+  padding: 6px max(28px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+}
+
+.shelf button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 48px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  transition: color 160ms ease;
+}
+
+.shelf button:hover {
+  color: var(--bronze-bright);
+}
+
+.shelf small {
+  color: var(--bronze-bright);
+  font-family: var(--font-greek);
+  font-size: 0.95rem;
+}
+
+.shelf p {
+  margin: 0 0 0 auto;
+  color: var(--paper-3);
+  font-size: 0.78rem;
+}
+
+/* Upright screens: picture above, words below, nothing covering the ships. */
+@media (max-width: 1040px) and (orientation: portrait) {
+  .landing {
+    grid-template-rows: 60svh minmax(0, 1fr) auto auto;
+  }
+
+  .scene::after {
+    background:
+      linear-gradient(180deg, rgba(9, 13, 16, 0.6), rgba(9, 13, 16, 0) 90px),
+      linear-gradient(0deg, var(--ink) 2%, rgba(9, 13, 16, 0.82) 14%, rgba(9, 13, 16, 0) 42%);
+  }
+
+  .words {
+    grid-area: 2 / 1;
+    align-self: start;
+    justify-self: stretch;
+    width: auto;
+    margin-top: -64px;
+    padding: 0 clamp(24px, 7vw, 64px) 28px;
+  }
+
+  .words h1 {
+    /* the longer line is 8.2 characters wide and must stay on one line */
+    font-size: min(clamp(2.35rem, 8.6vw, 4.3rem), calc((100vw - 2 * clamp(24px, 7vw, 64px)) / 8.5));
+  }
+
+  .lede {
+    font-size: clamp(1rem, 2.3vw, 1.2rem);
+  }
+
+  .shelf {
+    justify-content: space-between;
+    padding-inline: clamp(24px, 7vw, 64px);
+  }
+
+  .shelf p {
+    flex-basis: 100%;
+    margin: 0 0 8px;
+  }
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .landing {
+    grid-template-rows: 47svh minmax(0, 1fr) auto auto;
+  }
+
+  .words {
+    margin-top: -44px;
+    padding-bottom: 20px;
+  }
+
+  .lede {
+    margin-top: 12px;
+    font-size: 1rem;
+    line-height: 1.9;
+  }
+
+  .actions {
+    margin-top: 20px;
+  }
+
+  .shelf {
+    gap: 0 18px;
+  }
+
+  .shelf button {
+    font-size: 1rem;
+  }
+
+  .shelf p {
+    font-size: 0.72rem;
+  }
+}
+
+/* A phone on its side */
+@media (max-height: 520px) {
+  .words {
+    padding-top: 56px;
+    padding-bottom: 20px;
+  }
+
+  .words h1 {
+    font-size: 2.1rem;
+  }
+
+  .lede {
+    margin-top: 8px;
+    font-size: 0.92rem;
+    line-height: 1.75;
+  }
+
+  .actions {
+    margin-top: 14px;
+  }
+}

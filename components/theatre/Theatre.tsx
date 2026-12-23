@@ -2,7 +2,6 @@
 
 import { type RefObject, useEffect, useRef } from "react";
 
-import { gradedPainting } from "./grade.ts";
 import type { Beat, Cutscene } from "./theatre-core.ts";
 import { renderCutscene } from "./theatre-draw.ts";
 
@@ -45,10 +44,9 @@ export function Theatre({ cutscene, imageRef, playKey, animate, onDone, onCue }:
     };
     resize();
 
-    let painting: CanvasImageSource | null = null;
     const paintingNow = () => {
-      if (!painting && imageRef.current) painting = gradedPainting(imageRef.current);
-      return painting;
+      const image = imageRef.current;
+      return image && image.complete && image.naturalWidth > 0 ? image : null;
     };
     const paint = (t: number, clock: number) => {
       renderCutscene(context, cutscene, t, clock, {

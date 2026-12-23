@@ -3,8 +3,9 @@
 // 船況: the black ship drawn with everyone aboard and everything in the hold.
 // Tap a person or an item (on the ship or in the lists) to read about them.
 
-import { type CSSProperties, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
+import { CrewTondo } from "../crew/CrewTondo";
 import {
   CARGO_CAPACITY,
   CARGO_CATALOG,
@@ -172,12 +173,6 @@ export function ShipPanel({ crew, cargo, change, bonds, selected, onSelect, anim
             onClick={() => toggle(crate.itemId)}
           />
         ))}
-        <span className={styles.gauge} data-side="deck">
-          甲板 <b>{deck.used}</b>/{CREW_CAPACITY}
-        </span>
-        <span className={styles.gauge} data-side="hold">
-          貨艙 <b>{hold.crates.length}</b>/{CARGO_CAPACITY}
-        </span>
       </div>
 
       {changed && (
@@ -198,49 +193,64 @@ export function ShipPanel({ crew, cargo, change, bonds, selected, onSelect, anim
         </p>
       )}
 
-      <div className={styles.legend} role="group" aria-label="船上的人">
-        <button
-          type="button"
-          className={styles.chip}
-          data-active={selected === "captain" || undefined}
-          style={{ "--accent": "#E8BF7A" } as CSSProperties}
-          onClick={() => toggle("captain")}
-        >
-          <i>王</i>
-          奧德修斯
-        </button>
-        {aboard.map((crewId) => (
-          <button
-            key={crewId}
-            type="button"
-            className={styles.chip}
-            data-active={selected === crewId || undefined}
-            data-fresh={fresh.has(crewId) || undefined}
-            style={{ "--accent": CREW_CATALOG[crewId].accent } as CSSProperties}
-            onClick={() => toggle(crewId)}
-          >
-            <i>{CREW_CATALOG[crewId].sigil}</i>
-            {CREW_CATALOG[crewId].name}
-          </button>
-        ))}
-      </div>
-      <div className={styles.legend} role="group" aria-label="貨艙裡的物品">
-        {hold.crates.length === 0 && <span className={styles.empty}>貨艙空空如也</span>}
-        {hold.crates.map((crate) => (
-          <button
-            key={crate.itemId}
-            type="button"
-            className={styles.chip}
-            data-kind="item"
-            data-active={selected === crate.itemId || undefined}
-            data-fresh={fresh.has(crate.itemId) || undefined}
-            onClick={() => toggle(crate.itemId)}
-          >
-            <i>{CARGO_CATALOG[crate.itemId].sigil}</i>
-            {CARGO_CATALOG[crate.itemId].name}
-            {crate.amount > 1 && <small>×{crate.amount}</small>}
-          </button>
-        ))}
+      <div className={styles.lists}>
+        <section>
+          <h3 className={styles.heading}>
+            甲板
+            <span>
+              {deck.used} / {CREW_CAPACITY} 席
+            </span>
+          </h3>
+          <div className={styles.people} role="group" aria-label="船上的人">
+            <button
+              type="button"
+              className={styles.person}
+              aria-pressed={selected === "captain"}
+              onClick={() => toggle("captain")}
+            >
+              <CrewTondo id="captain" size={46} />
+              奧德修斯
+            </button>
+            {aboard.map((crewId) => (
+              <button
+                key={crewId}
+                type="button"
+                className={styles.person}
+                data-fresh={fresh.has(crewId) || undefined}
+                aria-pressed={selected === crewId}
+                onClick={() => toggle(crewId)}
+              >
+                <CrewTondo id={crewId} size={46} />
+                {CREW_CATALOG[crewId].name}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h3 className={styles.heading}>
+            貨艙
+            <span>
+              {hold.crates.length} / {CARGO_CAPACITY} 格
+            </span>
+          </h3>
+          <div className={styles.items} role="group" aria-label="貨艙裡的物品">
+            {hold.crates.length === 0 && <p className={styles.hint}>還沒有任何東西。</p>}
+            {hold.crates.map((crate) => (
+              <button
+                key={crate.itemId}
+                type="button"
+                className={styles.item}
+                data-fresh={fresh.has(crate.itemId) || undefined}
+                aria-pressed={selected === crate.itemId}
+                onClick={() => toggle(crate.itemId)}
+              >
+                <i aria-hidden="true">{CARGO_CATALOG[crate.itemId].sigil}</i>
+                {CARGO_CATALOG[crate.itemId].name}
+                {crate.amount > 1 && <small>×{crate.amount}</small>}
+              </button>
+            ))}
+          </div>
+        </section>
       </div>
 
       <Detail selected={selected} cargo={cargo} bonds={bonds} fresh={fresh} />
@@ -260,15 +270,15 @@ function Detail({
   fresh: Set<string>;
 }) {
   if (!selected) {
-    return <p className={styles.hint}>點船上的人、貨艙裡的物品，或下方名牌，看看他們是誰。</p>;
+    return <p className={styles.hint}>點船上的人或物品，看看他們是誰。</p>;
   }
   if (selected === "captain") {
     return (
-      <article className={styles.detail} style={{ "--accent": "#E8BF7A" } as CSSProperties}>
-        <i>王</i>
+      <article className={styles.detail}>
+        <CrewTondo id="captain" size={72} />
         <div>
           <h4>奧德修斯</h4>
-          <p className={styles.meta}>船長 · 伊薩卡之王</p>
+          <p className={styles.meta}>船長，伊薩卡之王</p>
           <p>每一個選擇都由你替他做出。</p>
         </div>
       </article>
@@ -278,17 +288,17 @@ function Detail({
     const person = CREW_CATALOG[selected];
     const ties = bonds[selected] ?? [];
     return (
-      <article className={styles.detail} style={{ "--accent": person.accent } as CSSProperties}>
-        <i>{person.sigil}</i>
+      <article className={styles.detail}>
+        <CrewTondo id={selected} size={72} />
         <div>
           <h4>
             {person.name}
             {fresh.has(selected) && <span className={styles.newTag}>新登船</span>}
           </h4>
           <p className={styles.meta}>
-            {person.role} · {person.origin} · {person.kind === "mythic" ? "神話" : "凡人"} · 佔 {CREW_BERTH_COSTS[selected]} 席
+            {person.origin}的{person.role}，佔 {CREW_BERTH_COSTS[selected]} 席
           </p>
-          <p>「{person.trait}」</p>
+          <p>{person.trait}</p>
           {ties.length > 0 && <p className={styles.bonds}>羈絆：{ties.join("、")}</p>}
         </div>
       </article>
@@ -298,8 +308,10 @@ function Detail({
     const item = CARGO_CATALOG[selected];
     const amount = cargo[selected] ?? 0;
     return (
-      <article className={styles.detail} data-kind="item">
-        <i>{item.sigil}</i>
+      <article className={styles.detail}>
+        <i className={styles.seal} aria-hidden="true">
+          {item.sigil}
+        </i>
         <div>
           <h4>
             {item.name}

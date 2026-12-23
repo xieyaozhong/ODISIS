@@ -1,0 +1,10 @@
+.tondo {
+  display: block;
+  flex: none;
+  width: var(--tondo);
+  height: var(--tondo);
+}
+
+.tondo[data-mirrored] {
+  transform: scaleX(-1);
+}

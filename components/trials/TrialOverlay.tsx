@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- GitHub Pages needs a base-path-prefixed static asset. */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -12,6 +14,7 @@ import {
   playImpact,
   playWarn,
 } from "../sound-engine";
+import { Icon } from "../icons";
 import {
   createTrial,
   emptyInput,
@@ -38,6 +41,8 @@ type Props = {
   mode: "reward" | "practice";
   stats?: TrialStats;
   bestStars?: number;
+  /** The painting this trial takes place in. */
+  art: { src: string; srcSet: string; focal: string };
   onFinish: (stars: Stars) => void;
   onClose: () => void;
 };
@@ -99,7 +104,7 @@ function soundFor(event: TrialEvent, game: TrialGame) {
   }
 }
 
-export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, onClose }: Props) {
+export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinish, onClose }: Props) {
   const trial = TRIALS[trialId];
   const [phase, setPhase] = useState<Phase>("intro");
   const [hud, setHud] = useState<HudItem[]>([]);
@@ -297,7 +302,7 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
         finished = true;
         setStars(game.stars());
         setHud(game.hud());
-        setScore(game.hud().map((item) => `${item.label} ${item.value}`).join("・"));
+        setScore(game.hud().map((item) => `${item.label} ${item.value}`).join("，"));
         window.setTimeout(() => setPhase("result"), 250);
       }
     };
@@ -352,26 +357,34 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
   const controls = coarse ? trial.controls.pointer : `${trial.controls.pointer}；鍵盤：${trial.controls.keys}`;
 
   return createPortal(
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="trial-title">
+    <div className={styles.overlay} data-phase={phase} role="dialog" aria-modal="true" aria-labelledby="trial-title">
+      {phase === "play" ? null : (
+        <img
+          className={styles.painting}
+          src={art.src}
+          srcSet={art.srcSet}
+          sizes="(max-width: 720px) 180vw, 100vw"
+          alt=""
+          decoding="async"
+          style={{ objectPosition: art.focal }}
+        />
+      )}
       <header className={styles.header}>
-        <div>
-          <p className={styles.kicker}>{trial.kicker}</p>
-          <h2 id="trial-title" className={styles.title}>
-            {trial.title}
-          </h2>
-        </div>
+        <h2 id="trial-title" className={styles.title}>
+          {trial.title}
+        </h2>
         {phase === "play" ? (
           <div className={styles.headerTools}>
-            <button type="button" className={styles.ghost} onClick={() => setPausedBoth(!paused)}>
+            <button type="button" className="secondary-cta" onClick={() => setPausedBoth(!paused)}>
               {paused ? "繼續" : "暫停"}
             </button>
-            <button type="button" className={styles.ghost} onClick={abandon}>
+            <button type="button" className="secondary-cta" onClick={abandon}>
               放棄
             </button>
           </div>
         ) : (
           <button type="button" className={styles.close} onClick={onClose} aria-label="關閉試煉">
-            ×
+            <Icon name="close" />
           </button>
         )}
       </header>
@@ -405,13 +418,13 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
         ) : null}
 
         {phase === "play" && paused ? (
-          <div className={styles.panel}>
+          <div className={styles.paused}>
             <p className={styles.panelTitle}>已暫停</p>
             <div className={styles.actions}>
-              <button type="button" className={styles.primary} onClick={() => setPausedBoth(false)}>
+              <button type="button" className="primary-cta" onClick={() => setPausedBoth(false)}>
                 繼續
               </button>
-              <button type="button" className={styles.ghost} onClick={abandon}>
+              <button type="button" className="secondary-cta" onClick={abandon}>
                 放棄試煉
               </button>
             </div>
@@ -420,6 +433,9 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
 
         {phase === "intro" ? (
           <div className={styles.panel}>
+            <p className={styles.panelTitle} aria-hidden="true">
+              {trial.title}
+            </p>
             <p className={styles.goal}>{trial.goal}</p>
             <p className={styles.controls}>
               <strong>操作</strong>
@@ -435,16 +451,16 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
             </ol>
             <p className={styles.note}>
               {mode === "reward"
-                ? "兩星：最失衡的一項數值往中線回穩 1；三星：兩項各回穩 1。可以略過，不影響劇情。"
+                ? "兩星讓最失衡的數值往中間回 1，三星讓兩項各回 1。略過也不影響劇情。"
                 : bestStars > 0
-                  ? `練習模式・最佳紀錄 ${"★".repeat(bestStars)}`
-                  : "練習模式・不影響航程"}
+                  ? `練習不影響航程。最佳紀錄 ${"★".repeat(bestStars)}`
+                  : "練習不影響航程。"}
             </p>
             <div className={styles.actions}>
-              <button ref={startRef} type="button" className={styles.primary} onClick={start}>
+              <button ref={startRef} type="button" className="primary-cta" onClick={start}>
                 {trial.kind === "battle" ? "開戰" : "開始試煉"}
               </button>
-              <button type="button" className={styles.ghost} onClick={onClose}>
+              <button type="button" className="secondary-cta" onClick={onClose}>
                 {mode === "reward" ? "略過" : "返回"}
               </button>
             </div>
@@ -474,10 +490,10 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, onFinish, on
               )
             ) : null}
             <div className={styles.actions}>
-              <button ref={resultRef} type="button" className={styles.primary} onClick={() => onFinish(stars)}>
+              <button ref={resultRef} type="button" className="primary-cta" onClick={() => onFinish(stars)}>
                 {reward && reward.changes.length > 0 ? "收下並返回" : mode === "practice" ? "完成" : "返回航程"}
               </button>
-              <button type="button" className={styles.ghost} onClick={retry}>
+              <button type="button" className="secondary-cta" onClick={retry}>
                 再挑戰一次
               </button>
             </div>

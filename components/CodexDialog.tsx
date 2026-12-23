@@ -6,7 +6,9 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import type { Codex } from "./codex";
+import { CrewTondo } from "./crew/CrewTondo";
 import { CREW_CATALOG, type CrewId } from "./fleet-engine";
+import { Icon } from "./icons";
 import type { InstallState } from "./pwa";
 import { TRIALS, type TrialId } from "./trials/trial-core.ts";
 import styles from "./CodexDialog.module.css";
@@ -25,11 +27,32 @@ export type EndingEntry = {
 };
 
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "endings", label: "結局圖鑑" },
-  { id: "crew", label: "船員圖鑑" },
-  { id: "trials", label: "試煉場" },
-  { id: "guide", label: "玩法說明" },
+  { id: "endings", label: "結局" },
+  { id: "crew", label: "船員" },
+  { id: "trials", label: "試煉" },
+  { id: "guide", label: "玩法" },
 ];
+
+// Where each ending happens on the endings painting: centre and reach, in
+// percent of its width and height. The painting lights up there once reached.
+const ENDING_PLACES: Record<string, { x: number; y: number; r: number }> = {
+  e1: { x: 15, y: 54, r: 17 },
+  e2: { x: 31, y: 68, r: 12 },
+  e3: { x: 48, y: 47, r: 13 },
+  e4: { x: 65, y: 72, r: 13 },
+  e5: { x: 77, y: 36, r: 13 },
+  e6: { x: 86, y: 71, r: 13 },
+  e7: { x: 93, y: 33, r: 11 },
+};
+
+const litMask = (ids: string[]) =>
+  ids
+    .map((id) => {
+      const { x, y, r } = ENDING_PLACES[id];
+      // the painting is 1.78 times as wide as it is tall
+      return `radial-gradient(${r}% ${r * 1.78}% at ${x}% ${y}%, #000 35%, transparent)`;
+    })
+    .join(",") || "linear-gradient(transparent, transparent)";
 
 // Vague enough to keep the surprise, specific enough to aim for.
 const ENDING_HINTS: Record<string, string> = {
@@ -42,20 +65,19 @@ const ENDING_HINTS: Record<string, string> = {
   e7: "讓相愛的人一起立下規則。",
 };
 
-const KIND_LABEL: Record<string, string> = { mortal: "凡人", mythic: "神話" };
-
 type Props = {
   tab: Tab;
   codex: Codex;
   endings: EndingEntry[];
   endingArt: { src: string; srcSet: string };
+  trialArt: (id: TrialId) => { src: string; srcSet: string; focal: string };
   install: InstallState;
   onTab: (tab: Tab) => void;
   onClose: () => void;
   onPractice: (id: TrialId) => void;
 };
 
-export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, onClose, onPractice }: Props) {
+export function CodexDialog({ tab, codex, endings, endingArt, trialArt, install, onTab, onClose, onPractice }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -73,32 +95,16 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
   }, [onClose]);
 
   const crewIds = Object.keys(CREW_CATALOG) as CrewId[];
-  const reached = endings.filter((ending) => codex.endings[ending.id]).length;
+  const reached = endings.filter((ending) => codex.endings[ending.id]).map((ending) => ending.id);
+  const lit = litMask(reached);
 
   return createPortal(
-    <div className={styles.backdrop} onClick={onClose}>
-      <div
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="codex-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className={styles.header}>
-          <div>
-            <p className={styles.kicker}>
-              航海誌・已出航 {codex.voyages} 次
-            </p>
-            <h2 className={styles.title} id="codex-title">
-              {TABS.find((entry) => entry.id === tab)?.label}
-            </h2>
-          </div>
-          <button ref={closeRef} className={styles.close} type="button" onClick={onClose} aria-label="關閉">
-            ×
-          </button>
-        </header>
-
-        <div className={styles.tabs} role="tablist" aria-label="圖鑑分頁">
+    <div className={styles.page} role="dialog" aria-modal="true" aria-labelledby="codex-title">
+      <header className={styles.header}>
+        <h2 className={styles.title} id="codex-title">
+          航海誌
+        </h2>
+        <div className={styles.tabs} role="tablist" aria-label="航海誌分頁">
           {TABS.map((entry) => (
             <button
               key={entry.id}
@@ -112,46 +118,69 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
             </button>
           ))}
         </div>
+        <button ref={closeRef} className={styles.close} type="button" onClick={onClose} aria-label="關閉航海誌">
+          <Icon name="close" />
+        </button>
+      </header>
 
+      <div className={styles.scroll} key={tab}>
         <div className={styles.body} role="tabpanel">
           {tab === "endings" ? (
             <>
+              <div className={styles.panorama}>
+                <div className={styles.painting}>
+                  <img
+                    className={styles.unlit}
+                    src={endingArt.src}
+                    srcSet={endingArt.srcSet}
+                    sizes="(max-width: 720px) 700px, 1180px"
+                    alt={`結局全景，已點亮 ${reached.length} 處，共 ${endings.length} 處`}
+                    decoding="async"
+                  />
+                  <img
+                    className={styles.lit}
+                    src={endingArt.src}
+                    srcSet={endingArt.srcSet}
+                    sizes="(max-width: 720px) 700px, 1180px"
+                    alt=""
+                    decoding="async"
+                    style={{ WebkitMaskImage: lit, maskImage: lit }}
+                  />
+                  {endings.map((ending) => (
+                    <span
+                      key={ending.id}
+                      className={styles.pin}
+                      data-lit={reached.includes(ending.id) || undefined}
+                      style={{ left: ENDING_PLACES[ending.id].x + "%", top: ENDING_PLACES[ending.id].y + "%" }}
+                      aria-hidden="true"
+                    >
+                      {ending.number}
+                    </span>
+                  ))}
+                </div>
+              </div>
               <p className={styles.summary}>
-                已抵達 {reached} / {endings.length} 種結局。結局會在每次抵達時記錄，重新啟航也不會消失。
+                {reached.length === 0
+                  ? "每走到一種結局，這幅畫就會亮起一角。"
+                  : `已走到 ${endings.length} 種結局裡的 ${reached.length} 種，出航 ${codex.voyages} 次。`}
               </p>
-              <ul className={styles.endingGrid}>
+              <ul className={styles.endings}>
                 {endings.map((ending) => {
                   const record = codex.endings[ending.id];
                   return (
-                    <li key={ending.id} className={record ? styles.ending : `${styles.ending} ${styles.locked}`}>
-                      <div className={styles.endingArt}>
-                        {record ? (
-                          <img
-                            src={endingArt.src}
-                            srcSet={endingArt.srcSet}
-                            sizes="(max-width: 720px) 100vw, 360px"
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            style={{ objectPosition: ending.focal }}
-                          />
-                        ) : (
-                          <span aria-hidden="true">？</span>
-                        )}
-                      </div>
-                      <p className={styles.endingNumber}>
-                        {ending.hidden ? "隱藏結局 " : "結局 "}
+                    <li key={ending.id} data-locked={!record || undefined}>
+                      <span className={styles.numeral} aria-hidden="true">
                         {ending.number}
-                      </p>
-                      <h3 className={styles.endingTitle}>{record ? ending.title : "尚未抵達"}</h3>
-                      <p className={styles.endingText}>
-                        {record ? ending.epithet : ENDING_HINTS[ending.id] ?? "繼續航行。"}
-                      </p>
-                      {record ? (
-                        <p className={styles.meta}>
-                          {ending.location}・首次 {record.first}・共 {record.count} 次
-                        </p>
-                      ) : null}
+                      </span>
+                      <div>
+                        <h3>{record ? ending.title : ending.hidden ? "隱藏的結局" : "還沒走到"}</h3>
+                        <p>{record ? ending.epithet : ENDING_HINTS[ending.id] ?? "繼續航行。"}</p>
+                        {record ? (
+                          <small>
+                            {ending.location}，{record.first} 首次抵達，共 {record.count} 次
+                          </small>
+                        ) : null}
+                      </div>
                     </li>
                   );
                 })}
@@ -162,33 +191,20 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
           {tab === "crew" ? (
             <>
               <p className={styles.summary}>
-                已同行 {Object.keys(codex.crew).length} / {crewIds.length} 人。有人在航程中殞落，石碑會記得。
+                {crewIds.length} 人裡，你和 {Object.keys(codex.crew).length} 人同行過。碎掉的陶盤，是曾經殞落的人。
               </p>
-              <ul className={styles.crewGrid}>
+              <ul className={styles.crew}>
                 {crewIds.map((id) => {
                   const crew = CREW_CATALOG[id];
                   const record = codex.crew[id];
                   return (
-                    <li
-                      key={id}
-                      className={record ? styles.crew : `${styles.crew} ${styles.locked}`}
-                      style={{ ["--accent" as string]: record ? crew.accent : "rgba(238,232,219,0.2)" }}
-                    >
-                      <span className={styles.sigil} aria-hidden="true">
-                        {record ? crew.sigil : "？"}
-                      </span>
-                      <div>
-                        <h3 className={styles.crewName}>
-                          {record ? crew.name : "尚未同行"}
-                          {record === "lost" ? <em className={styles.lost}>曾殞落</em> : null}
-                        </h3>
-                        <p className={styles.meta}>
-                          {record
-                            ? `${crew.role}・${crew.origin}・${KIND_LABEL[crew.kind] ?? crew.kind}`
-                            : `${KIND_LABEL[crew.kind] ?? ""}船員・身分未明`}
-                        </p>
-                        {record ? <p className={styles.crewTrait}>{crew.trait}</p> : null}
-                      </div>
+                    <li key={id} data-locked={!record || undefined}>
+                      <CrewTondo id={id} size={148} state={record ?? "unknown"} />
+                      <h3>{record ? crew.name : "還沒同行"}</h3>
+                      <small>
+                        {record ? `${crew.origin}的${crew.role}` : crew.kind === "mythic" ? "神話中的人物" : "凡人船員"}
+                      </small>
+                      {record ? <p>{crew.trait}</p> : null}
                     </li>
                   );
                 })}
@@ -198,36 +214,43 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
 
           {tab === "trials" ? (
             <>
-              <p className={styles.summary}>
-                航程中遇過的試煉會在這裡開放練習。練習不影響任何航程，只會刷新最佳紀錄。
-              </p>
-              <ul className={styles.trialList}>
+              <p className={styles.summary}>航程中遇過的試煉會開放在這裡練習，不影響任何航程，只會刷新最佳紀錄。</p>
+              <ul className={styles.trials}>
                 {(Object.keys(TRIALS) as TrialId[]).map((id) => {
                   const trial = TRIALS[id];
                   const best = codex.trials[id];
                   const unlocked = best !== undefined;
+                  const art = trialArt(id);
                   return (
-                    <li key={id} className={unlocked ? styles.trial : `${styles.trial} ${styles.locked}`}>
+                    <li key={id} data-locked={!unlocked || undefined}>
+                      <img
+                        src={art.src}
+                        srcSet={art.srcSet}
+                        sizes="(max-width: 720px) 140vw, 760px"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        style={{ objectPosition: art.focal }}
+                        data-trial={id}
+                      />
                       <div>
-                        <p className={styles.endingNumber}>{trial.kicker}</p>
-                        <h3 className={styles.endingTitle}>{trial.title}</h3>
-                        <p className={styles.endingText}>{unlocked ? trial.teaser : "在航程中抵達這一歌後開放練習。"}</p>
-                        <p className={styles.trialStars} aria-label={`最佳 ${best ?? 0} 星`}>
-                          {[0, 1, 2].map((index) => (
-                            <span key={index} data-on={unlocked && index < (best ?? 0)}>
-                              ★
-                            </span>
-                          ))}
-                        </p>
+                        <h3>{trial.title}</h3>
+                        <p>{unlocked ? trial.teaser : "在航程中抵達這一歌後開放。"}</p>
+                        {unlocked ? (
+                          <span className={styles.stars} role="img" aria-label={`最佳 ${best} 星`}>
+                            {[0, 1, 2].map((index) => (
+                              <span key={index} data-on={index < best || undefined} aria-hidden="true">
+                                ★
+                              </span>
+                            ))}
+                          </span>
+                        ) : null}
                       </div>
-                      <button
-                        type="button"
-                        className={styles.practice}
-                        disabled={!unlocked}
-                        onClick={() => onPractice(id)}
-                      >
-                        {trial.kind === "battle" ? "再戰" : "練習"}
-                      </button>
+                      {unlocked ? (
+                        <button type="button" className="primary-cta" onClick={() => onPractice(id)}>
+                          {trial.kind === "battle" ? "再戰" : "練習"}
+                        </button>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -240,7 +263,7 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
               <section>
                 <h3>三值與反噬</h3>
                 <p>
-                  智謀、人心、神怒都從 5 開始，範圍 0–10。每個選擇都會推動它們；任何一項落到 0 或衝到 10，就會觸發「極值反噬」——船員可能受傷、離船，甚至喪命。配樂也會隨局勢變得更急。
+                  智謀、人心、神怒都從 5 開始，在 0 到 10 之間移動。任何一項碰到 0 或 10，就會觸發反噬：船員可能受傷、離船，甚至喪命。配樂也會隨局勢變得更急。
                 </p>
               </section>
               <section>
@@ -258,7 +281,7 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
               <section>
                 <h3>試煉與戰役</h3>
                 <p>
-                  獨眼巨人洞穴、斯庫拉海峽、十二斧與宮門之戰各有一場可選的小遊戲。兩星可讓最失衡的數值回穩 1，三星讓兩項各回穩 1；略過不影響劇情。
+                  獨眼巨人洞穴、斯庫拉海峽、十二斧與宮門之戰各有一場可以略過的小遊戲。兩星讓最失衡的數值往中間回 1，三星讓兩項各回 1。
                 </p>
               </section>
               <section>
@@ -268,7 +291,7 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
               <section>
                 <h3>聲音</h3>
                 <p>
-                  每一段航程都有自己的原創主題曲，試煉與戰役另有戰鬥配樂，結局則有安魂曲與歸來曲。每做一個選擇，都會響起一聲弓弦。右上角可以隨時關掉聲音。
+                  每一段航程都有自己的原創主題曲，試煉與戰役另有戰鬥配樂，結局有安魂曲與歸來曲。每做一個選擇，都會響起一聲弓弦。右上角可以隨時關掉。
                 </p>
               </section>
               <section>
@@ -281,7 +304,7 @@ export function CodexDialog({ tab, codex, endings, endingArt, install, onTab, on
                       : "在 Chrome 或 Edge 的網址列點「安裝」圖示（或下方按鈕），就能加到桌面與主畫面；第一次開啟後即可離線遊玩。"}
                 </p>
                 {install.canPrompt ? (
-                  <button type="button" className={styles.practice} onClick={install.prompt}>
+                  <button type="button" className="secondary-cta" onClick={install.prompt}>
                     安裝成 App
                   </button>
                 ) : null}

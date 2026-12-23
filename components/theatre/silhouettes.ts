@@ -28,7 +28,7 @@ export type Pose =
   | "embrace"
   | "fallen";
 
-type Prop = "none" | "spear" | "oar" | "torch" | "cup" | "bow" | "rope" | "staff";
+export type Prop = "none" | "spear" | "oar" | "torch" | "cup" | "bow" | "rope" | "staff";
 
 type Skeleton = {
   lean: number;
@@ -255,12 +255,14 @@ export type PersonOptions = {
   style: FigureStyle;
   pose: Pose;
   time: number;
-  fill: string;
+  fill: string | CanvasPattern;
   rim: string | null;
   /** Where the figure points, hauls or aims (image px). */
   target?: { x: number; y: number };
   /** Wind on the cloak and hair, -1…1. */
   wind?: number;
+  /** Carry something other than what the pose brings along. */
+  prop?: Prop;
 };
 
 /** Draws a posed person. Height is the standing height in image px. */
@@ -275,6 +277,7 @@ export function drawPerson(ctx: Ctx, options: PersonOptions) {
     aim = Math.atan2(dx, dy);
   }
   const s = skeletonFor(pose, style, time, aim);
+  if (options.prop) s.prop = options.prop;
   const wind = options.wind ?? 0;
 
   // legs decide how high the hip sits
@@ -518,10 +521,16 @@ export function drawPerson(ctx: Ctx, options: PersonOptions) {
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   const rimWidth = 1.7 / unit;
+  // Far limbs first, outlined and filled, then everything nearer over them:
+  // only outer edges keep their rim, so no joints show through the figure.
   if (rim) {
     ctx.strokeStyle = rim;
     ctx.lineWidth = rimWidth;
     for (const part of behind.parts) ctx.stroke(part);
+  }
+  ctx.fillStyle = fill;
+  for (const part of behind.parts) ctx.fill(part);
+  if (rim) {
     for (const part of shapes.parts) ctx.stroke(part);
     for (const stick of sticks) {
       ctx.lineWidth = stick.width + rimWidth;
@@ -531,18 +540,7 @@ export function drawPerson(ctx: Ctx, options: PersonOptions) {
       ctx.stroke();
     }
   }
-  ctx.fillStyle = fill;
   ctx.strokeStyle = fill;
-  for (const part of behind.parts) ctx.fill(part);
-  if (rim) {
-    // the far limbs read as a separate plane
-    ctx.save();
-    ctx.globalAlpha *= 0.5;
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = rimWidth * 0.6;
-    for (const part of behind.parts) ctx.stroke(part);
-    ctx.restore();
-  }
   for (const part of shapes.parts) ctx.fill(part);
   for (const stick of sticks) {
     ctx.lineWidth = stick.width;

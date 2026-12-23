@@ -4,7 +4,8 @@
 // painted hero, the Cyclops's eye, the whirlpool or the twelve axes, and any
 // added silhouettes stand on the painted ground at the painted scale.
 
-import { CARGO_CATALOG, CREW_CATALOG, type CrewId } from "../fleet-engine.ts";
+import { CREW_STYLE } from "../crew/crew-figures.ts";
+import { CARGO_CATALOG, type CrewId } from "../fleet-engine.ts";
 import type { Pose } from "./silhouettes.ts";
 import {
   ART_HEIGHT,
@@ -46,7 +47,6 @@ export type Actor = {
   tone?: string;
   alpha?: number;
   pose?: Pose;
-  sigil?: string;
   /** What the figure points at, hauls toward or aims at (image px). */
   target?: Pt;
 };
@@ -89,6 +89,8 @@ export type Fx =
 export type Ease = "linear" | "in" | "out" | "inout";
 
 export type Beat = {
+  /** A tint that stays at full strength instead of clearing after its moment. */
+  hold?: boolean;
   t: number;
   dur: number;
   fx: Fx;
@@ -398,15 +400,10 @@ function itemSigil(text: string) {
   return "物";
 }
 
-function crewProfile(id: string | undefined) {
-  return id && id in CREW_CATALOG ? CREW_CATALOG[id as CrewId] : null;
-}
-
 function crewKind(crewId: string): ActorKind {
-  if (crewId === "polyphemus") return "giant";
   if (crewId === "ligeia") return "siren";
-  if (["eidothea", "circe", "cassandra", "nausicaa", "ianthe"].includes(crewId)) return "woman";
-  return "crew";
+  const style = crewId in CREW_STYLE ? CREW_STYLE[crewId as CrewId] : "warrior";
+  return style === "warrior" ? "crew" : style;
 }
 
 /** Hands out the painting's free standing places, nearest the hero first. */
@@ -470,7 +467,6 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
       const x = slots.take() ?? spot.stand[lost % spot.stand.length];
       const id = `soul-${lost}`;
       const when = start + 0.4 + lost * 0.35;
-      const profile = crewProfile(event.crewId);
       beats.push({
         t: when,
         dur: 0.05,
@@ -478,20 +474,18 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
         id,
         x,
         y: spot.ground,
-        actor: { id, kind: "soul", x, y: spot.ground, scale, alpha: 0, sigil: profile?.sigil, tone: "#c9dde2" },
+        actor: { id, kind: "soul", x, y: spot.ground, scale, alpha: 0 },
       });
       beats.push({ t: when + 0.05, dur: 0.4, fx: "fade", id, to: 0.85 });
       beats.push({ t: when + 0.5, dur: 1.6, fx: "move", id, x, y: spot.ground - spot.figureH * 0.7, ease: "out" });
       beats.push({ t: when + 0.6, dur: 1.4, fx: "fade", id, to: 0 });
       lost += 1;
     } else if (event.type === "crew-joined" && joined < 2) {
-      const profile = crewProfile(event.crewId);
       const id = `joined-${joined}`;
       const kind = crewKind(event.crewId ?? "");
       const target = slots.take() ?? spot.stand[joined % spot.stand.length];
       const from = target + (target < hero.x ? -1 : 1) * spot.figureH * 1.2;
       const when = start + 0.2 + joined * 0.45;
-      const tone = profile?.accent ?? GOLD;
       beats.push({
         t: when,
         dur: 1.4,
@@ -507,15 +501,13 @@ function outcomeBeats(input: CutsceneInput, map: ArtMap, spot: ArtSpot, start: n
           y: spot.ground,
           scale: kind === "giant" ? scale * 1.3 : scale,
           flip: target > hero.x,
-          tone,
-          sigil: profile?.sigil,
           pose: "walk",
           alpha: 0,
         },
       });
       beats.push({ t: when, dur: 0.6, fx: "fade", id, to: 1 });
       beats.push({ t: when + 1.4, dur: 0.2, fx: "pose", id, pose: "stand" });
-      beats.push({ t: when + 1.3, dur: 1.4, fx: "glow", x: target, y: spot.ground - spot.figureH * 0.5, r: spot.figureH * 0.9, color: tone });
+      beats.push({ t: when + 1.3, dur: 1.4, fx: "glow", x: target, y: spot.ground - spot.figureH * 0.5, r: spot.figureH * 0.9, color: GOLD, to: 0 });
       joined += 1;
     } else if (event.type === "crew-departed") {
       const x = slots.take() ?? spot.stand[0];
@@ -703,6 +695,23 @@ export function buildCutscene(input: CutsceneInput): Cutscene {
 // ---------------------------------------------------------------------------
 // Ending finales on the endings panorama.
 
+/** A painting with nothing happening on it: only its own sea, fires and birds move. */
+export function stillOf(art: string, focalText: string): Cutscene {
+  const focal = parseFocal(focalText);
+  return {
+    key: `still:${art}`,
+    art,
+    focal,
+    map: artMapFor(art),
+    spot: spotFor(art, focal.x),
+    focus: { x: ART_WIDTH / 2, y: ART_HEIGHT / 2 },
+    cast: [],
+    beats: [],
+    duration: 1,
+    label: "",
+  };
+}
+
 export const ENDING_IDS = ["e1", "e2", "e3", "e4", "e5", "e6", "e7"] as const;
 
 const ENDING_FOCAL: Record<string, string> = {
@@ -812,7 +821,7 @@ export function buildEnding(endingId: string, focalText?: string): Cutscene | nu
           { t: 0.8, dur: 2.6, fx: "trident", x: 1000, y: 520, r: 250 },
           { t: 1.0, dur: 3.6, fx: "splash", x: 1040, y: 700, n: 60, r: 260 },
           { t: 1.5, dur: 0.5, fx: "shake", amp: 16 },
-          { t: 3.4, dur: 2.2, fx: "tint", color: "rgba(2, 6, 10, 1)", to: 0.6 },
+          { t: 3.4, dur: 2.2, fx: "tint", color: "rgba(2, 6, 10, 1)", to: 0.42, hold: true },
           // the birds flee the chasm
           ...[0, 1, 2].flatMap((index): Beat[] => [
             ...person(`bird-${index}`, "bird", 980 + index * 40, 600 - index * 30, 30 - index * 4, false, "stand", 0.6 + index * 0.2),

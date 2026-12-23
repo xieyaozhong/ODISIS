@@ -100,117 +100,68 @@ function getRiskLevel(
   return "stable";
 }
 
-function getRiskCopy(
-  key: StatKey,
-  value: number,
-  level: RiskLevel,
-) {
+/** What to say beside the number; nothing at all while the stat is safely in the middle. */
+function getRiskNote(key: StatKey, value: number, level: RiskLevel, wasTriggered: boolean) {
   const meta = STAT_META[key];
-  const eventName = value <= 2 ? meta.lowEvent : meta.highEvent;
-
-  if (level === "protected") {
-    return {
-      state: "熱戀守護",
-      detail: "人心極值不觸發反噬",
-    };
-  }
-
-  if (level === "critical") {
-    return {
-      state: "反噬觸發",
-      detail: `已觸發：${eventName}`,
-    };
-  }
-
+  if (level === "protected") return "熱戀守護";
+  if (wasTriggered) return "已反噬";
+  if (level === "critical") return value === 0 ? meta.lowEvent : meta.highEvent;
   if (level === "warning") {
-    const boundary = value <= 2 ? 0 : 10;
-    return {
-      state: `距極值 ${Math.abs(boundary - value)}`,
-      detail: `接近：${eventName}`,
-    };
+    const low = value <= 2;
+    return `再${low ? "降" : "升"} ${low ? value : 10 - value}：${low ? meta.lowEvent : meta.highEvent}`;
   }
-
-  return {
-    state: "穩定",
-    detail: "極值 0 / 10 觸發反噬",
-  };
+  return "";
 }
 
-function StatIcon({ stat }: { stat: StatKey }) {
-  if (stat === "wit") {
-    return (
-      <svg viewBox="0 0 48 48" role="img" aria-label="智謀圖示">
-        <circle cx="24" cy="24" r="18" />
-        <path d="M8 24h5M35 24h5M24 8v5M24 35v5" />
-        <path d="M12 20c4-6 20-6 24 0-3 9-8 14-12 14S15 29 12 20Z" />
-        <circle cx="24" cy="22" r="4" className={styles.iconFill} />
-        <path d="m18 13 6-7 6 7M18 34l6 8 6-8" />
-      </svg>
-    );
-  }
+type Props = {
+  voyage: StatHudVoyage;
+  /** What the choice being revealed just did to each stat. */
+  change?: Partial<Record<StatKey, number>> | null;
+};
 
-  if (stat === "hearts") {
-    return (
-      <svg viewBox="0 0 48 48" role="img" aria-label="人心圖示">
-        <path d="M24 40S8 31 8 18c0-6 4-10 10-10 3 0 5 2 6 4 1-2 3-4 6-4 6 0 10 4 10 10 0 13-16 22-16 22Z" />
-        <path d="M14 17c7 1 13 7 20 15M34 17c-7 1-13 7-20 15" />
-        <path d="M18 11c0 8 12 17 12 26M30 11c0 8-12 17-12 26" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg viewBox="0 0 48 48" role="img" aria-label="神怒圖示">
-      <path d="M24 6v30M15 8v10c0 5 4 8 9 8s9-3 9-8V8" />
-      <path d="m10 12 5-6 5 6M28 12l5-6 5 6M19 38l5 5 5-5" />
-      <path d="M6 34c4-4 8-4 12 0s8 4 12 0 8-4 12 0" />
-      <path d="m37 18-5 6h5l-5 7" />
-    </svg>
-  );
-}
-
-export function StatHud({ voyage }: { voyage: StatHudVoyage }) {
+/** The three gauges between the picture and the text. */
+export function StatHud({ voyage, change }: Props) {
   const snapshot = snapshotFrom(voyage);
 
   if (!snapshot.started) return null;
 
   return (
-    <section className={styles.hud} aria-label="極值反噬風險">
+    <section className={styles.hud} aria-label="智謀、人心與神怒，碰到 0 或 10 會觸發反噬">
       {STAT_ORDER.map((key) => {
         const value = snapshot.stats[key];
-        const level = getRiskLevel(
-          value,
-          snapshot.triggered.includes(key),
-          key === "hearts" && snapshot.heartsProtected,
-        );
-        const copy = getRiskCopy(key, value, level);
+        const wasTriggered = snapshot.triggered.includes(key);
+        const level = getRiskLevel(value, wasTriggered, key === "hearts" && snapshot.heartsProtected);
+        const note = getRiskNote(key, value, level, wasTriggered);
+        // after a backlash the stat is back at 5, so the step it took says nothing
+        const delta = wasTriggered ? 0 : (change?.[key] ?? 0);
+        const before = Math.max(0, Math.min(10, value - delta));
 
         return (
-          <article
-            className={`${styles.card} ${styles[level]}`}
-            data-stat={key}
-            key={key}
-            aria-label={`${STAT_META[key].label} ${value}，${copy.state}，${copy.detail}`}
-          >
-            <span className={styles.icon} aria-hidden="true">
-              <StatIcon stat={key} />
+          <div className={styles.gauge} data-stat={key} data-level={level} key={key}>
+            <span className={styles.label}>{STAT_META[key].label}</span>
+            <strong className={styles.value}>
+              {value}
+              <span className={styles.outOf}> / 10</span>
+            </strong>
+            {delta !== 0 ? (
+              <em className={styles.delta} key={`${value}:${delta}`}>
+                {delta > 0 ? "+" : "−"}
+                {Math.abs(delta)}
+              </em>
+            ) : null}
+            {note ? <span className={styles.note}>{note}</span> : null}
+            <span className={styles.scale} aria-hidden="true">
+              {delta !== 0 ? (
+                <i
+                  className={styles.trail}
+                  key={`${before}:${value}`}
+                  data-direction={delta > 0 ? "up" : "down"}
+                  style={{ left: `${Math.min(before, value) * 10}%`, width: `${Math.abs(value - before) * 10}%` }}
+                />
+              ) : null}
+              <i className={styles.marker} style={{ left: `${value * 10}%` }} />
             </span>
-            <span className={styles.valueBlock}>
-              <small>{STAT_META[key].label}</small>
-              <strong>{value}</strong>
-            </span>
-            <span className={styles.state}>
-              <i aria-hidden="true" />
-              {copy.state}
-            </span>
-            <span className={styles.meter} aria-hidden="true">
-              <span className={styles.lowZone} />
-              <span className={styles.safeZone} />
-              <span className={styles.highZone} />
-              <i style={{ left: `${value * 10}%` }} />
-            </span>
-            <small className={styles.detail}>{copy.detail}</small>
-          </article>
+          </div>
         );
       })}
     </section>

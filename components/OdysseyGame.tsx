@@ -8,18 +8,21 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
+import { easeString, pullString, releaseString, STRING_MS } from "./bow-strings";
+import { CrewTondo } from "./crew/CrewTondo";
 import {
   activeRelationshipsForCrew,
   applyFleetEffects,
   aboardCrew,
   buildSurvivorEpilogues,
   canRecruitCrew,
-  CARGO_CAPACITY,
   CREW_BERTH_COSTS,
   CREW_CAPACITY,
   CREW_CATALOG,
@@ -32,7 +35,6 @@ import {
   isCrewId,
   MORTAL_CREW_IDS,
   normalizeFleetState,
-  occupiedCargoSlots,
   occupiedCrewBerths,
   previewCrewDismissal,
   requiredCrewBerthsForRecruitment,
@@ -59,7 +61,10 @@ import {
   type StatBacklashEvent,
   type VoyageStats,
 } from "./choice-flow";
+import { Icon } from "./icons";
+import { Landing, LANDING_FOCAL } from "./Landing";
 import { StatHud } from "./StatHud";
+import { VoyageMenu } from "./VoyageMenu";
 import { fleetChange } from "./ship/ship-layout.ts";
 import { ShipPanel, type ShipSelection } from "./ship/ShipPanel";
 import { ShipStrip } from "./ship/ShipStrip";
@@ -141,12 +146,26 @@ function preloadable<P extends object>(load: () => Promise<ComponentType<P>>) {
   return { Component, preload };
 }
 
+const livingView = preloadable(() => import("./theatre/LivingPainting").then((module) => module.LivingPainting));
 const theatreView = preloadable(() => import("./theatre/Theatre").then((module) => module.Theatre));
 const trialView = preloadable(() => import("./trials/TrialOverlay").then((module) => module.TrialOverlay));
 const codexView = preloadable(() => import("./CodexDialog").then((module) => module.CodexDialog));
+const LivingPainting = livingView.Component;
 const Theatre = theatreView.Component;
 const TrialOverlay = trialView.Component;
 const CodexDialog = codexView.Component;
+
+/** Cross-fades from one page to the next where the browser can; elsewhere it simply switches. */
+function turnPage(update: () => void) {
+  if (!("startViewTransition" in document) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return;
+  }
+  const transition = document.startViewTransition(() => flushSync(update));
+  // a second page turn may cut the first one short; that is fine
+  transition.ready.catch(() => {});
+  transition.finished.catch(() => {});
+}
 
 function whenIdle(run: () => void, timeout: number) {
   if (typeof window.requestIdleCallback === "function") {
@@ -251,15 +270,15 @@ type EventArtFile =
   | "proteus-egypt"
   | "pylos-oar";
 
-// Event art ships as WebP in two widths; the browser picks one from `sizes`.
-const EVENT_ART_SIZES =
-  "(max-width: 720px) 100vw, (max-width: 1040px) min(680px, 100vw), 560px";
+// Event art ships as WebP in two widths; the browser picks one from `sizes`,
+// which describe how wide the painting is drawn before it is cropped.
+const EVENT_ART_SIZES = "(max-width: 720px) 131vw, (max-width: 1040px) 110vw, calc(100vw - 340px)";
 
 function eventArtPaths(assetBase: string, file: EventArtFile) {
   const stem = assetBase + "/images/events/" + file;
   return {
     src: stem + ".webp",
-    srcSet: stem + "-960.webp 960w, " + stem + ".webp 1600w",
+    srcSet: stem + "-960.webp 960w, " + stem + ".webp 1672w",
   };
 }
 
@@ -306,32 +325,52 @@ const SOUND_KEY = "odisis-sound-v1";
 const THEATRE_KEY = "odisis-theatre-v1";
 const SOUND_UNLOCK_EVENTS = ["pointerup", "touchend", "click", "keydown"] as const;
 
+/** The Odyssey's own books are numbered α, β, γ…; so are the roads out of a scene. */
+const GREEK_LETTERS = [..."αβγδεζηθ"];
+
+/** Lets a heading wrap at its punctuation before anywhere else. */
+function Phrases({ text }: { text: string }) {
+  return (text.match(/[^，。、：；！？]+[，。、：；！？]*/g) ?? [text]).map((phrase, index) => (
+    <span className="phrase" key={index}>
+      {phrase}
+    </span>
+  ));
+}
+
+function BowString() {
+  return (
+    <svg className="bowstring" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 14 Q 50 14 100 14" />
+    </svg>
+  );
+}
+
 function SoundToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   return (
     <button
       className="sound-toggle"
       type="button"
       aria-pressed={on}
-      aria-label={on ? "關閉配樂與弦響" : "開啟配樂與弦響"}
+      aria-label="配樂與弦響"
       title={on ? "關閉配樂與弦響" : "開啟配樂與弦響"}
       onClick={onToggle}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M6 3c5.5 4 5.5 14 0 18" />
+        <path d="M6 3c5.500 4 5.500 14 0 18" />
         <path d="M6 3v18" className="sound-toggle__string" />
         {on ? (
           <>
-            <path d="M14.5 9.2c1.1 1.6 1.1 4 0 5.6" />
-            <path d="M17.6 6.8c2.3 3 2.3 7.4 0 10.4" />
+            <path d="M14.500 9.200c1.100 1.600 1.100 4 0 5.600" />
+            <path d="M17.600 6.800c2.300 3 2.300 7.400 0 10.400" />
           </>
         ) : (
           <path d="m14 9 6 6m0-6-6 6" />
         )}
       </svg>
-      <span>{on ? "聲音 開" : "聲音 關"}</span>
     </button>
   );
 }
+
 const V5_STORAGE_KEY = "odisis-voyage-v5";
 const V4_STORAGE_KEY = "odisis-voyage-v4";
 const V3_STORAGE_KEY = "odisis-voyage-v3";
@@ -480,8 +519,8 @@ function buildRomanceEpilogues(state: GameState, endingId: EndingId) {
   return activeRomancePairs(state).map((pair) => ({
     id: pair.id,
     title: pair.title,
-    names: pair.crew.map((crewId) => CREW_CATALOG[crewId].name).join(" × "),
-    sigils: pair.crew.map((crewId) => CREW_CATALOG[crewId].sigil).join(" · "),
+    names: pair.crew.map((crewId) => CREW_CATALOG[crewId].name).join("與"),
+    crew: pair.crew,
     text: pair.endings[endingId],
   }));
 }
@@ -4702,13 +4741,10 @@ function routeThroughCrewEvent(
   );
 }
 
-const STAT_META: Record<
-  StatKey,
-  { label: string; short: string; hint: string }
-> = {
-  wit: { label: "智謀", short: "智", hint: "解鎖計策與低傷亡路線" },
-  hearts: { label: "人心", short: "心", hint: "同伴與家人是否願意追隨" },
-  wrath: { label: "神怒", short: "怒", hint: "越高，海上的代價越沉重" },
+const STAT_META: Record<StatKey, { label: string }> = {
+  wit: { label: "智謀" },
+  hearts: { label: "人心" },
+  wrath: { label: "神怒" },
 };
 
 const STAT_BACKLASH_COPY: Record<
@@ -5023,9 +5059,17 @@ function upcomingEventArt(state: GameState): Set<EventArtFile> {
   return upcoming;
 }
 
+/** The painting a trial takes place in. */
+function trialArt(assetBase: string, id: TrialId) {
+  const { file, focal } = SCENES[TRIALS[id].sceneId].art;
+  return { ...eventArtPaths(assetBase, file), focal };
+}
+
 export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [state, setState] = useState<GameState>(createInitialState);
   const [hydrated, setHydrated] = useState(false);
+  // the title page can be visited mid-voyage without losing anything
+  const [atHome, setAtHome] = useState(false);
   const [shareStatus, setShareStatus] = useState("分享結局");
   const [manifestOpen, setManifestOpen] = useState(false);
   // the ship as it stood just before the latest choice, to mark what changed
@@ -5042,7 +5086,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const [codexTab, setCodexTab] = useState<CodexTab | null>(null);
   const install = useInstallPrompt();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const artRef = useRef<HTMLElement>(null);
+  const manifestCloseRef = useRef<HTMLButtonElement>(null);
+  const releasingRef = useRef(false);
   const artImageRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
@@ -5089,6 +5134,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         // Sound and animation stay on when the preference cannot be read.
       }
       setHydrated(true);
+      document.documentElement.classList.remove("resuming");
     }, 0);
 
     return () => window.clearTimeout(loadSavedVoyage);
@@ -5105,17 +5151,24 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     window.dispatchEvent(new Event(VOYAGE_SAVED_EVENT));
   }, [hydrated, state]);
 
+  const sailing = state.started && !atHome;
+
+  // Every new page starts at its picture, with the heading announced.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    if (sailing) headingRef.current?.focus({ preventScroll: true });
+  }, [sailing, state.pendingConsequence, state.pendingRecruitment, state.sceneId]);
+
+  // The ship opens as a sheet on phones and tablets.
   useEffect(() => {
-    if (!state.started) return;
-    // Keep the scene's art (and its cutscene) in view; focus moves without scrolling.
-    headingRef.current?.focus({ preventScroll: true });
-    artRef.current?.scrollIntoView({ block: "nearest" });
-  }, [
-    state.pendingConsequence,
-    state.pendingRecruitment,
-    state.sceneId,
-    state.started,
-  ]);
+    if (!manifestOpen) return;
+    manifestCloseRef.current?.focus({ preventScroll: true });
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setManifestOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [manifestOpen]);
 
   useEffect(() => {
     setSoundEnabled(soundOn);
@@ -5133,8 +5186,8 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   const trialOpen = activeTrial !== null;
   useEffect(() => {
-    setMusicActive(state.started || trialOpen);
-  }, [state.started, trialOpen]);
+    setMusicActive(sailing || trialOpen);
+  }, [sailing, trialOpen]);
 
   const sceneIsEnding = Boolean(SCENES[state.sceneId]?.ending);
   useEffect(() => {
@@ -5187,36 +5240,13 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   useEffect(
     () =>
       whenIdle(() => {
+        void livingView.preload();
         void codexView.preload();
         void theatreView.preload();
         void trialView.preload();
       }, 4000),
     [],
   );
-
-  // Have the cutscene ready before the player chooses: grade this scene's
-  // painting while the page is idle.
-  useEffect(() => {
-    const image = artImageRef.current;
-    if (!state.started || !theatreOn || !image) return;
-    let cancelled = false;
-    let cancelIdle: (() => void) | undefined;
-    const prepare = () => {
-      void import("./theatre/grade").then(({ gradedPainting }) => {
-        if (!cancelled && artImageRef.current === image) gradedPainting(image);
-      });
-    };
-    const start = () => {
-      cancelIdle = whenIdle(prepare, 3000);
-    };
-    if (image.complete) start();
-    else image.addEventListener("load", start, { once: true });
-    return () => {
-      cancelled = true;
-      image.removeEventListener("load", start);
-      cancelIdle?.();
-    };
-  }, [state.started, state.sceneId, theatreOn]);
 
   const scene = SCENES[state.sceneId];
   const body =
@@ -5242,7 +5272,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const dismissalPreview = state.pendingRecruitment?.phase === "selection"
     ? previewCrewDismissal(state, selectedDismissals)
     : null;
-  const cargoSlots = occupiedCargoSlots(state);
   const lastChange = fleetChange(fleetBefore, state);
   const crewBonds = Object.fromEntries(
     crewAboard.map((crewId) => [
@@ -5284,10 +5313,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   const sceneAccentStyle = sceneTrigger
     ? ({ "--crew-accent": sceneTrigger.accent } as CSSProperties)
     : undefined;
-  const progress = Math.min(100, Math.round((scene.index / 23) * 100));
-  const heroSrc = assetBase + "/images/odyssey-hero.webp";
-  const heroSrcSet =
-    assetBase + "/images/odyssey-hero-960.webp 960w, " + heroSrc + " 1881w";
   const eventArt = eventArtPaths(assetBase, scene.art.file);
   const sceneTrialId = TRIAL_BY_SCENE[state.sceneId] as TrialId | undefined;
   const sceneTrial = sceneTrialId ? TRIALS[sceneTrialId] : null;
@@ -5296,7 +5321,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     .filter(([, entry]) => entry.ending)
     .map(([id, entry]) => ({
       id,
-      number: entry.ending!.number,
+      number: entry.ending!.number.split(" ")[0],
       title: entry.title,
       location: entry.location,
       epithet: entry.ending!.epithet,
@@ -5332,7 +5357,15 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
       entry.voyages += 1;
       return true;
     });
-    setState({ ...createInitialState(), started: true });
+    turnPage(() => {
+      setAtHome(false);
+      setState({ ...createInitialState(), started: true });
+    });
+  }
+
+  function goHome() {
+    setManifestOpen(false);
+    turnPage(() => setAtHome(true));
   }
 
   function finishTrial(stars: Stars) {
@@ -5365,7 +5398,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     setSelectedDismissals([]);
     setFleetBefore(null);
     setShipSelection(null);
-    setState(createInitialState());
+    turnPage(() => {
+      setAtHome(false);
+      setState(createInitialState());
+    });
   }
 
   function toggleSound() {
@@ -5392,8 +5428,21 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
   }
 
   function choose(choice: StandardChoice) {
+    if (releasingRef.current) return;
     const expectedSceneId = state.sceneId;
     playBowRelease();
+    releasingRef.current = true;
+    // The string is seen ringing before the page answers.
+    window.setTimeout(
+      () => {
+        releasingRef.current = false;
+        turnPage(() => settleChoice(choice, expectedSceneId));
+      },
+      reducedMotion ? 0 : STRING_MS,
+    );
+  }
+
+  function settleChoice(choice: StandardChoice, expectedSceneId: string) {
     setManifestOpen(false);
     setFleetBefore({ crew: state.crew, cargo: state.cargo });
     setState((current) => {
@@ -5426,7 +5475,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   function continueVoyage() {
     setManifestOpen(false);
-    setState((current) => continueFromConsequence(current));
+    turnPage(() => setState((current) => continueFromConsequence(current)));
   }
 
   function toggleCrewDismissal(crewId: CrewId) {
@@ -5441,14 +5490,16 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     if (!state.pendingRecruitment || !dismissalPreview) return;
     if (dismissalPreview.freedBerths < state.pendingRecruitment.requiredBerths) return;
     playBowRelease();
-    setState((current) =>
-      resolvePendingRecruitment(current, selectedDismissals, SCENES[current.sceneId].title),
+    turnPage(() =>
+      setState((current) =>
+        resolvePendingRecruitment(current, selectedDismissals, SCENES[current.sceneId].title),
+      ),
     );
   }
 
   function continueAfterCrewTransfer() {
     setSelectedDismissals([]);
-    setState((current) => continueFromRecruitment(current));
+    turnPage(() => setState((current) => continueFromRecruitment(current)));
   }
 
   async function shareEnding() {
@@ -5468,9 +5519,6 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     }
   }
 
-  const rootStyle = {
-    "--progress": progress + "%",
-  } as CSSProperties;
   const revealsStatDeltas = hasItem(state, "moiraDial");
 
   function renderChoiceDelta(choice: StandardChoice) {
@@ -5487,7 +5535,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
         ) : (
           entries.map(({ stat, amount }) => (
             <i data-direction={amount > 0 ? "up" : "down"} key={stat}>
-              {STAT_META[stat].short}{amount > 0 ? "+" : ""}{amount}
+              {STAT_META[stat].label} {amount > 0 ? "+" : "−"}{Math.abs(amount)}
             </i>
           ))
         )}
@@ -5495,165 +5543,70 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
     );
   }
 
+  const pendingRecruit = state.pendingRecruitment;
+  const reading = !pending && !pendingRecruit;
+  const [song, songName] = scene.chapter.split("｜");
+  const alive = hydrated && theatreOn && !reducedMotion;
+  const soundToggle = <SoundToggle on={soundOn} onToggle={toggleSound} />;
+
   return (
-    <main className={"odyssey" + (state.started ? " odyssey--voyage" : "")} style={rootStyle}>
-      <img
-        className="odyssey__backdrop"
-        src={heroSrc}
-        srcSet={heroSrcSet}
-        sizes="100vw"
-        width={1881}
-        height={836}
-        fetchPriority="high"
-        alt=""
-      />
-      <div className="odyssey__veil" aria-hidden="true" />
-      <div className="odyssey__grain" aria-hidden="true" />
-
-      {!state.started ? (
-        <section className="landing" aria-labelledby="landing-title">
-          <header className="brand-row">
-            <a className="wordmark" href="#top" aria-label="Odysseus 首頁">
-              <span className="wordmark__mark">O</span>
-              <span>Odysseus</span>
-            </a>
-            <div className="brand-row__tools">
-              <span className="edition">一段原創互動史詩</span>
-              <SoundToggle on={soundOn} onToggle={toggleSound} />
-            </div>
-          </header>
-
-          <div className="landing__content" id="top">
-            <p className="eyebrow">THE LONG WAY HOME · 歸途</p>
-            <h1 id="landing-title">
-              戰爭結束了。
-              <span>回家，才是考驗。</span>
-            </h1>
-            <p className="landing__lede">
-              你是奧德修斯。海神記得你的傲慢，同伴記得你的每道命令，
-              而伊薩卡已等了二十年。每一個選擇，都會改寫歸途。
-            </p>
-
-            <div className="landing__actions">
-              <button className="primary-cta" type="button" onClick={beginVoyage}>
-                <span>啟航</span>
-                <span aria-hidden="true">→</span>
-              </button>
-              <div className="game-facts" aria-label="遊戲資訊">
-                <span>三值 0–10</span>
-                <i aria-hidden="true" />
-                <span>4 場試煉與戰役</span>
-                <i aria-hidden="true" />
-                <span>7 種結局</span>
-              </div>
-            </div>
-
-            <nav className="landing-menu" aria-label="圖鑑與說明">
-              <button type="button" onClick={() => setCodexTab("endings")}>
-                結局圖鑑
-                <small>
-                  {Object.keys(codex.endings).length} / {endingEntries.length}
-                </small>
-              </button>
-              <button type="button" onClick={() => setCodexTab("crew")}>
-                船員圖鑑
-                <small>
-                  {Object.keys(codex.crew).length} / {Object.keys(CREW_CATALOG).length}
-                </small>
-              </button>
-              <button type="button" onClick={() => setCodexTab("trials")}>
-                試煉場
-                <small>
-                  {Object.keys(codex.trials).length} / {Object.keys(TRIALS).length}
-                </small>
-              </button>
-              <button type="button" onClick={() => setCodexTab("guide")}>
-                玩法說明
-              </button>
-              {install.available ? (
-                <button
-                  type="button"
-                  className="landing-menu__install"
-                  onClick={install.canPrompt ? install.prompt : () => setCodexTab("guide")}
-                >
-                  安裝成 App
-                </button>
-              ) : null}
-            </nav>
-          </div>
-
-          <footer className="landing__footer">
-            <p>取材自荷馬史詩《奧德賽》的原創互動冒險</p>
-            <p className="scroll-cue">
-              <span aria-hidden="true" /> 選擇 · 承擔 · 歸來
-            </p>
-          </footer>
-        </section>
+    <main className="odyssey">
+      {!sailing ? (
+        <Landing
+          art={eventArtPaths(assetBase, "departure")}
+          living={alive ? <LivingPainting art="departure" focal={LANDING_FOCAL} /> : null}
+          tools={soundToggle}
+          savedAt={state.started ? `${song}「${scene.title}」` : null}
+          found={{
+            endings: { have: Object.keys(codex.endings).length, of: endingEntries.length },
+            crew: { have: Object.keys(codex.crew).length, of: Object.keys(CREW_CATALOG).length },
+            trials: { have: Object.keys(codex.trials).length, of: Object.keys(TRIALS).length },
+          }}
+          onBegin={beginVoyage}
+          onContinue={() => turnPage(() => setAtHome(false))}
+          onCodex={setCodexTab}
+          onInstall={install.available ? (install.canPrompt ? install.prompt : () => setCodexTab("guide")) : null}
+        />
       ) : (
         <section className="voyage" aria-label="奧德賽互動冒險">
           <header className="voyage__header">
-            <button className="wordmark wordmark--button" type="button" onClick={restartVoyage}>
-              <span className="wordmark__mark">O</span>
-              <span>Odysseus</span>
+            <button className="wordmark" type="button" onClick={goHome} aria-label="Odysseus，回到首頁（航程會保留）">
+              Odysseus
             </button>
-            <div className="voyage__chapter">
-              <span>{scene.chapter}</span>
-              <span className="voyage__progress" aria-label={"航程進度 " + progress + "%"}>
-                <i />
-              </span>
-              <span>{Math.min(scene.index, 23).toString().padStart(2, "0")} / 23</span>
-            </div>
+            <p className="voyage__chapter">
+              <span>{song}</span>
+              {songName ?? scene.location}
+            </p>
             <div className="voyage__tools">
-              <SoundToggle on={soundOn} onToggle={toggleSound} />
-              <button
-                className="manifest-toggle"
-                type="button"
-                aria-controls="ship-manifest"
-                aria-expanded={manifestOpen}
-                onClick={() => setManifestOpen((open) => !open)}
-              >
-                船位 {crewBerths}/{CREW_CAPACITY} · 貨艙 {cargoSlots}/{CARGO_CAPACITY}
-              </button>
-              <button className="text-button" type="button" onClick={restartVoyage}>
-                重新啟航
-              </button>
+              {soundToggle}
+              <VoyageMenu
+                theatreOn={theatreOn}
+                onTheatre={toggleTheatre}
+                onCodex={() => setCodexTab("endings")}
+                onHome={goHome}
+                onRestart={restartVoyage}
+              />
             </div>
           </header>
-
-          <StatHud voyage={state} />
-          <ShipStrip
-            crew={state.crew}
-            cargo={state.cargo}
-            change={lastChange}
-            open={manifestOpen}
-            onOpen={() => {
-              setManifestOpen(true);
-              // tablets show the panel inline rather than as a drawer
-              document.getElementById("ship-manifest")?.scrollIntoView({ behavior: "smooth", block: "start" });
-            }}
-          />
 
           <aside
             className={"ship-manifest" + (manifestOpen ? " is-open" : "")}
             id="ship-manifest"
-            aria-label="黑帆號船舶介面"
+            aria-label="黑帆號的船況"
           >
             <header className="manifest__header">
-              <div>
-                <p>ITHACA · FLAGSHIP</p>
-                <h2>黑帆號</h2>
-              </div>
+              <h2>黑帆號</h2>
               <button
+                ref={manifestCloseRef}
                 className="manifest-close"
                 type="button"
                 aria-label="關閉船況"
                 onClick={() => setManifestOpen(false)}
               >
-                ×
+                <Icon name="close" />
               </button>
             </header>
 
-            <p className="manifest__lede">船員區 · 貨艙區：點人或物品看詳情</p>
             <ShipPanel
               crew={state.crew}
               cargo={state.cargo}
@@ -5664,30 +5617,10 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
               animate={!reducedMotion}
             />
 
-            <div className="stats" aria-label="旅程狀態">
-              {(Object.keys(STAT_META) as StatKey[]).map((key) => {
-                const meta = STAT_META[key];
-                const value = state.stats[key];
-                return (
-                  <div className="stat" data-stat={key} key={key} title={meta.hint}>
-                    <div className="stat__topline">
-                      <span className="stat__sigil" aria-hidden="true">{meta.short}</span>
-                      <span>{meta.label}</span>
-                      <strong>{value}</strong>
-                    </div>
-                    <span className="stat__track" aria-hidden="true">
-                      <i style={{ width: (value / VOYAGE_STAT_MAX) * 100 + "%" }} />
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {(fallenCrew.length > 0 || departedCrew.length > 0) && (
-            <section className="manifest-section crew-quarters" aria-label="未歸與離船">
+            <div className="manifest__log">
               {fallenCrew.length > 0 && (
-                <div className="fallen-strip">
-                  <span>未歸者</span>
+                <section className="fallen-strip">
+                  <h3>未歸者</h3>
                   <ul>
                     {fallenCrew.map((crewId) => {
                       const loss = state.crewLosses[crewId] ?? {
@@ -5696,18 +5629,22 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                       };
                       return (
                         <li key={crewId}>
-                          <strong>{CREW_CATALOG[crewId].name}</strong>
-                          <small>{CREW_LOSS_CATALOG[loss.causeId].label}</small>
-                          <i>{loss.scene}</i>
+                          <CrewTondo id={crewId} size={38} state="lost" />
+                          <div>
+                            <strong>{CREW_CATALOG[crewId].name}</strong>
+                            <small>
+                              {CREW_LOSS_CATALOG[loss.causeId].label}，{loss.scene}
+                            </small>
+                          </div>
                         </li>
                       );
                     })}
                   </ul>
-                </div>
+                </section>
               )}
               {departedCrew.length > 0 && (
-                <div className="fallen-strip departed-strip">
-                  <span>已離船</span>
+                <section className="fallen-strip departed-strip">
+                  <h3>已離船</h3>
                   <ul>
                     {departedCrew.map((crewId) => {
                       const departure = state.crewLosses[crewId] ?? {
@@ -5716,32 +5653,35 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                       };
                       return (
                         <li key={crewId}>
-                          <strong>{CREW_CATALOG[crewId].name}</strong>
-                          <small>{CREW_LOSS_CATALOG[departure.causeId].label}</small>
-                          <i>{departure.scene}</i>
+                          <CrewTondo id={crewId} size={38} />
+                          <div>
+                            <strong>{CREW_CATALOG[crewId].name}</strong>
+                            <small>
+                              {CREW_LOSS_CATALOG[departure.causeId].label}，{departure.scene}
+                            </small>
+                          </div>
                         </li>
                       );
                     })}
                   </ul>
-                </div>
+                </section>
               )}
-            </section>
-            )}
-
-            <div className="wake-log" aria-label="最近的選擇">
-              <span>航跡</span>
-              {state.history.length === 0 && <p>第一道槳痕尚未落下。</p>}
-              {state.history.slice(-3).map((entry, index) => (
-                <p key={entry.scene + index}>
-                  <b>{entry.scene}</b>
-                  {entry.choice}
-                </p>
-              ))}
+              <section className="wake-log">
+                <h3>航跡</h3>
+                {state.history.length === 0 && <p>第一道槳痕尚未落下。</p>}
+                {state.history.slice(-3).map((entry, index) => (
+                  <p key={entry.scene + index}>
+                    <b>{entry.scene}</b>
+                    {entry.choice}
+                  </p>
+                ))}
+              </section>
             </div>
           </aside>
           <button
             className={"manifest-scrim" + (manifestOpen ? " is-open" : "")}
             type="button"
+            tabIndex={-1}
             aria-label="關閉船況"
             onClick={() => setManifestOpen(false)}
           />
@@ -5749,47 +5689,30 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
           <article
             className={[
               "story-card",
-              scene.ending && !state.pendingConsequence && !state.pendingRecruitment
-                ? "story-card--ending"
-                : "",
-              state.pendingConsequence ? "story-card--reveal" : "",
-              state.pendingRecruitment ? "story-card--transfer" : "",
+              scene.ending && reading ? "story-card--ending" : "",
+              pending ? "story-card--reveal" : "",
+              pendingRecruit ? "story-card--transfer" : "",
               sceneTrigger ? "story-card--crew-triggered" : "",
             ]
               .filter(Boolean)
               .join(" ")}
             style={sceneAccentStyle}
           >
-            {sceneTrigger && (
-              <div className="crew-trigger-banner" aria-label={sceneTrigger.name + "相關人物事件"}>
-                <span className="crew-trigger-banner__sigil" aria-hidden="true">
-                  {sceneTrigger.sigil}
-                </span>
-                <span className="crew-trigger-banner__copy">
-                  <small className="crew-trigger-banner__label">CREW INCIDENT · 人物事件</small>
-                  <strong className="crew-trigger-banner__name">
-                    {sceneTrigger.name}的能力或處境觸發了這一幕
-                  </strong>
-                </span>
-                <span className="crew-trigger-banner__warning">專色外框標示人物相關風險與抉擇</span>
-              </div>
-            )}
-
-            <figure ref={artRef} className={"event-art" + (staging ? " is-staging" : "")}>
+            <figure className={"event-art" + (staging ? " is-staging" : "")}>
               <img
                 ref={artImageRef}
                 key={state.sceneId}
                 src={eventArt.src}
                 srcSet={eventArt.srcSet}
                 sizes={EVENT_ART_SIZES}
-                width={1600}
-                height={900}
+                width={1672}
+                height={941}
                 decoding="async"
                 alt=""
                 style={{ objectPosition: scene.art.focal }}
               />
-              {staging && cutscene ? (
-                <Suspense fallback={null}>
+              <Suspense fallback={null}>
+                {staging && cutscene ? (
                   <Theatre
                     cutscene={cutscene}
                     imageRef={artImageRef}
@@ -5797,368 +5720,306 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     animate={!reducedMotion}
                     onCue={cutsceneCue}
                   />
-                </Suspense>
+                ) : alive ? (
+                  <LivingPainting art={scene.art.file} focal={scene.art.focal} />
+                ) : null}
+              </Suspense>
+              {reading && !scene.ending ? (
+                <div className="story-card__heading">
+                  <p className="story-card__place">{scene.location}</p>
+                  <h1 ref={headingRef} tabIndex={-1}>
+                    <Phrases text={scene.title} />
+                  </h1>
+                </div>
               ) : null}
               <figcaption>
-                <span className="event-art__sigil" aria-hidden="true">
+                <p>{scene.art.caption}</p>
+                <span
+                  className="event-art__sigil"
+                  data-pair={scene.art.sigil.length > 1 || undefined}
+                  aria-hidden="true"
+                >
                   {scene.art.sigil}
                 </span>
-                <p>{scene.art.caption}</p>
               </figcaption>
-              <div className="theatre-tools">
-                {staging ? (
-                  <button
-                    type="button"
-                    className="theatre-tools__button"
-                    onClick={() => setReplay((value) => value + 1)}
-                    aria-label="重播演出"
-                  >
-                    ↻ 重播
-                  </button>
-                ) : null}
+              {staging ? (
                 <button
                   type="button"
-                  className="theatre-tools__button"
-                  aria-pressed={theatreOn}
-                  onClick={toggleTheatre}
+                  className="replay"
+                  onClick={() => setReplay((value) => value + 1)}
+                  aria-label="重播演出"
+                  title="重播演出"
                 >
-                  演出：{theatreOn ? "開" : "關"}
+                  <Icon name="replay" />
                 </button>
-              </div>
+              ) : null}
             </figure>
 
-            {state.pendingConsequence ? (
+            <div
+              className="frieze"
+              role="img"
+              aria-label={`航程：第 ${Math.min(scene.index, 24)} 歌，共 24 歌`}
+              style={{ "--sailed": (Math.min(scene.index, 24) / 24) * 100 + "%" } as CSSProperties}
+            >
+              <svg className="frieze__ship" viewBox="0 0 46 32" aria-hidden="true">
+                <path d="M3.600 9.200C2 11.600 2.600 15.400 5.600 18.200c1.500 1.400 3.200 2 5.400 2h22.500c3.300 0 5.600-1.500 7-4.300l1.900-4.600c.4-1 1.800-.8 1.700.4-.2 6.500-3.600 13.300-10.900 15.100H13C7 26 2.700 21.500 1.800 15.600c-.5-3.200-.2-5.600 1-7.200.9-1.200 2.400.1.800.8Z" />
+                <path d="M21.300 1.600h1.700v18.600h-1.700zM11.400 3.200h21.300c1.700 4.600 1.700 9.200 0 13.800-7 1-14.200 1-21.300 0 1.900-4.600 1.900-9.200 0-13.800Z" />
+                <path d="M12 25.500 8.500 31M17 26.200 13.800 32M22 26.200 19 32M27 26.200 24.200 32M32 25.800 29.400 31.500" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+              </svg>
+            </div>
+
+            <StatHud voyage={state} change={pending?.statChanges} />
+
+            {pending ? (
               <section className="consequence-reveal" aria-live="polite" aria-labelledby="consequence-title">
-                <p className="consequence-reveal__kicker">CHOICE REVEALED · 即時後果</p>
-                <p className="consequence-reveal__choice">你選擇了：{state.pendingConsequence.choiceLabel}</p>
-                <h1 id="consequence-title" ref={headingRef} tabIndex={-1}>漣漪已經抵達船身</h1>
-
-                <div className="consequence-reveal__result">
-                  <span>此刻發生</span>
-                  <p>{state.pendingConsequence.result}</p>
+                <div>
+                  <p className="consequence-reveal__kicker">你選擇了</p>
+                  <h1 id="consequence-title" ref={headingRef} tabIndex={-1}>
+                    <Phrases text={pending.choiceLabel} />
+                  </h1>
+                  <div className="consequence-reveal__result">
+                    <p>{pending.result}</p>
+                  </div>
                 </div>
 
-                {Object.entries(state.pendingConsequence.statChanges).some(([, change]) => change !== 0) && (
-                  <div className="consequence-reveal__stats" aria-label="能力變化">
-                    {(Object.keys(STAT_META) as StatKey[]).map((stat) => {
-                      const change = state.pendingConsequence?.statChanges[stat] ?? 0;
-                      if (change === 0) return null;
-                      return (
-                        <span data-direction={change > 0 ? "up" : "down"} key={stat}>
-                          <small>{STAT_META[stat].label}</small>
-                          <strong>{change > 0 ? "+" : ""}{change}</strong>
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {state.pendingConsequence.statBacklashes.length > 0 && (
-                  <div className="stat-backlashes" aria-label="極值反噬">
-                    {state.pendingConsequence.statBacklashes.map((backlash) => {
-                      const copy = STAT_BACKLASH_COPY[backlash.stat][backlash.extreme];
-                      return (
-                        <article className="stat-backlash" data-stat={backlash.stat} key={backlash.flag + backlash.extreme}>
-                          <span className="stat-backlash__sigil" aria-hidden="true">
-                            {STAT_META[backlash.stat].short}
-                          </span>
-                          <div>
-                            <small>EXTREME BACKLASH · 極值反噬</small>
-                            <strong>{copy.title}</strong>
+                <div className="consequence-reveal__outcome">
+                  {pending.statBacklashes.length > 0 && (
+                    <div className="stat-backlashes" aria-label="極值反噬">
+                      {pending.statBacklashes.map((backlash) => {
+                        const copy = STAT_BACKLASH_COPY[backlash.stat][backlash.extreme];
+                        return (
+                          <article className="stat-backlash" data-stat={backlash.stat} key={backlash.flag + backlash.extreme}>
+                            <h2>{copy.title}</h2>
                             <p>{copy.text}</p>
-                          </div>
-                          <span className="stat-backlash__math">
-                            <i>{backlash.reachedValue} → {backlash.resetValue}</i>
-                            <em>
-                              {STAT_META[backlash.penaltyStat].label}
-                              {backlash.penaltyAmount > 0 ? "+" : ""}
-                              {backlash.penaltyAmount}
-                            </em>
-                          </span>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
+                            <p className="stat-backlash__math">
+                              <i>
+                                {STAT_META[backlash.stat].label}反噬 {backlash.reachedValue} → {backlash.resetValue}
+                              </i>
+                              <em>
+                                牽連{STAT_META[backlash.penaltyStat].label} {backlash.penaltyAmount > 0 ? "+" : ""}
+                                {backlash.penaltyAmount}
+                              </em>
+                            </p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                {state.pendingConsequence.fleetEvents.length > 0 && (
-                  <div className="fleet-events fleet-events--reveal" aria-label="船隊即時變化">
-                    {state.pendingConsequence.fleetEvents.map((event, index) => (
-                      <em data-event={event.type} key={event.type + event.text + index}>
-                        {event.text}
-                      </em>
-                    ))}
-                  </div>
-                )}
+                  {pending.fleetEvents.length > 0 && (
+                    <div className="fleet-events" aria-label="船隊即時變化">
+                      {pending.fleetEvents.map((event, index) => (
+                        <em data-event={event.type} key={event.type + event.text + index}>
+                          {event.text}
+                        </em>
+                      ))}
+                    </div>
+                  )}
 
-                <div className="consequence-reveal__next">
-                  <span>{state.pendingRecruitment ? "下一步" : "下一幕"}</span>
-                  <strong>
-                    {state.pendingRecruitment
-                      ? "安排有限船位"
-                      : SCENES[state.pendingConsequence.nextSceneId].title}
-                  </strong>
+                  <div className="next-step">
+                    <button className="primary-cta" type="button" onClick={continueVoyage}>
+                      {pendingRecruit
+                        ? "安排船位"
+                        : SCENES[pending.nextSceneId].ending
+                          ? "查看你的結局"
+                          : "承擔後果，繼續"}
+                    </button>
+                    <p>
+                      {pendingRecruit ? "下一步" : "下一幕"}
+                      <strong>{pendingRecruit ? "安排有限的船位" : SCENES[pending.nextSceneId].title}</strong>
+                    </p>
+                  </div>
                 </div>
-                <button className="primary-cta consequence-reveal__continue" type="button" onClick={continueVoyage}>
-                  {state.pendingRecruitment
-                    ? "安排船位"
-                    : SCENES[state.pendingConsequence.nextSceneId].ending
-                      ? "查看你的結局"
-                      : "承擔後果，繼續"}
-                  <span aria-hidden="true">→</span>
-                </button>
               </section>
-            ) : state.pendingRecruitment ? (
+            ) : pendingRecruit ? (
               <section
                 className="crew-transfer"
                 aria-live="polite"
                 aria-labelledby="crew-transfer-title"
-                style={
-                  {
-                    "--candidate-accent":
-                      CREW_CATALOG[state.pendingRecruitment.crewId].accent,
-                  } as CSSProperties
-                }
+                style={{ "--candidate-accent": CREW_CATALOG[pendingRecruit.crewId].accent } as CSSProperties}
               >
-                <p className="crew-transfer__kicker">CREW TRANSFER · 船位整編</p>
-                <h1 id="crew-transfer-title" ref={headingRef} tabIndex={-1}>
-                  {state.pendingRecruitment.phase === "selection"
-                    ? "一艘船，不能留下所有人"
-                    : "新的名冊已經落墨"}
-                </h1>
+                <div>
+                  <h1 id="crew-transfer-title" ref={headingRef} tabIndex={-1}>
+                    <Phrases text={pendingRecruit.phase === "selection" ? "一艘船，不能留下所有人" : "新的名冊已經落墨"} />
+                  </h1>
+                  <article className="crew-transfer__candidate">
+                    <CrewTondo id={pendingRecruit.crewId} size={104} />
+                    <div>
+                      <small>
+                        {pendingRecruit.phase === "selection" ? "等待登船" : "已登船"}，需要{" "}
+                        {CREW_BERTH_COSTS[pendingRecruit.crewId]} 席
+                      </small>
+                      <strong>{CREW_CATALOG[pendingRecruit.crewId].name}</strong>
+                      <p>{CREW_CATALOG[pendingRecruit.crewId].trait}</p>
+                    </div>
+                  </article>
 
-                <article className="crew-transfer__candidate">
-                  <span aria-hidden="true">
-                    {CREW_CATALOG[state.pendingRecruitment.crewId].sigil}
-                  </span>
-                  <div>
-                    <small>等待登船</small>
-                    <strong>{CREW_CATALOG[state.pendingRecruitment.crewId].name}</strong>
-                    <p>{CREW_CATALOG[state.pendingRecruitment.crewId].trait}</p>
-                  </div>
-                  <i>{CREW_BERTH_COSTS[state.pendingRecruitment.crewId]} 席</i>
-                </article>
-
-                <div className="crew-transfer__capacity">
-                  <div>
-                    <span>船員席位</span>
-                    <strong>{crewBerths} / {CREW_CAPACITY}</strong>
-                  </div>
-                  <span className="crew-transfer__track" aria-hidden="true">
-                    <i style={{ width: Math.min(100, (crewBerths / CREW_CAPACITY) * 100) + "%" }} />
-                  </span>
+                  <ul className="crew-transfer__berths" aria-label={`船員席位 ${crewBerths} / ${CREW_CAPACITY}`}>
+                    {Array.from({ length: CREW_CAPACITY }, (_, berth) => {
+                      const leaving = dismissalPreview?.freedBerths ?? 0;
+                      const berthState =
+                        berth >= crewBerths ? "free" : berth >= crewBerths - leaving ? "leaving" : "taken";
+                      return <li key={berth} data-state={berthState} />;
+                    })}
+                  </ul>
+                  <p className="crew-transfer__instruction">
+                    {pendingRecruit.phase === "selection" ? (
+                      <>
+                        船上已坐 {crewBerths} / {CREW_CAPACITY} 席，還要空出 <strong>{pendingRecruit.requiredBerths}</strong>{" "}
+                        席，目前選了 {dismissalPreview?.freedBerths ?? 0} 席。選誰下船；感情深的人可能會跟著離開。
+                      </>
+                    ) : (
+                      <>
+                        {CREW_CATALOG[pendingRecruit.crewId].name}已登船。
+                        {pendingRecruit.chainCrewIds.length > 0
+                          ? "你的決定讓其他同伴也跟著離船了。"
+                          : "舊船員已在最近的安全港下船。"}
+                      </>
+                    )}
+                  </p>
                 </div>
 
-                {state.pendingRecruitment.phase === "selection" ? (
-                  <>
-                    <div className="crew-transfer__instruction">
-                      <p>
-                        還需釋出 <strong>{state.pendingRecruitment.requiredBerths}</strong> 個船位。
-                        選擇要遣下船的舊船員；深厚情愫可能使其他人跟著離開。
-                      </p>
-                      <span>
-                        已選擇釋出 {dismissalPreview?.freedBerths ?? 0} 席
-                      </span>
-                    </div>
-
+                {pendingRecruit.phase === "selection" ? (
+                  <div>
                     <div className="dismissal-grid" role="group" aria-label="選擇離船船員">
                       {crewAboard.map((crewId) => {
                         const crew = CREW_CATALOG[crewId];
                         const selected = selectedDismissals.includes(crewId);
                         const following = Boolean(
-                          dismissalPreview?.followers.some(
-                            (follower) => follower.crewId === crewId,
-                          ),
+                          dismissalPreview?.followers.some((follower) => follower.crewId === crewId),
                         );
-                        const oneCrewPreview = previewCrewDismissal(state, [crewId]);
-                        const linkedNames = oneCrewPreview.followers.map(
+                        const linkedNames = previewCrewDismissal(state, [crewId]).followers.map(
                           (follower) => CREW_CATALOG[follower.crewId].name,
                         );
                         return (
                           <button
                             className={
-                              "dismissal-card" +
-                              (selected ? " is-selected" : "") +
-                              (following ? " is-following" : "")
+                              "dismissal-card" + (selected ? " is-selected" : "") + (following ? " is-following" : "")
                             }
-                            style={{ "--crew-accent": crew.accent } as CSSProperties}
                             type="button"
                             aria-pressed={selected}
                             onClick={() => toggleCrewDismissal(crewId)}
                             key={crewId}
                           >
-                            <span className="dismissal-card__sigil" aria-hidden="true">{crew.sigil}</span>
-                            <span className="dismissal-card__copy">
+                            <CrewTondo id={crewId} size={52} />
+                            <span>
                               <strong>{crew.name}</strong>
-                              <small>{crew.role} · 釋出 {CREW_BERTH_COSTS[crewId]} 席</small>
-                              {linkedNames.length > 0 && (
-                                <em>情感連鎖：{linkedNames.join("、")}可能同行</em>
-                              )}
+                              <small>
+                                {crew.role}，空出 {CREW_BERTH_COSTS[crewId]} 席
+                              </small>
+                              {linkedNames.length > 0 && <em>{linkedNames.join("、")}可能跟著走</em>}
                             </span>
-                            <i aria-hidden="true">
-                              {selected ? "已選" : following ? "將同行" : "選擇"}
-                            </i>
+                            <i>{selected ? "下船" : following ? "跟著走" : "留下"}</i>
                           </button>
                         );
                       })}
                     </div>
 
                     {dismissalPreview && dismissalPreview.followers.length > 0 && (
-                      <div className="crew-transfer__chain" role="status">
-                        <span>連鎖離船</span>
-                        <p>
-                          {dismissalPreview.followers.map((follower) =>
-                            follower.relationshipLabel + "使" +
-                            CREW_CATALOG[follower.crewId].name + "跟著" +
-                            CREW_CATALOG[follower.followsCrewId].name + "離開",
-                          ).join("；")}
-                        </p>
-                      </div>
+                      <p className="crew-transfer__chain" role="status">
+                        {dismissalPreview.followers
+                          .map(
+                            (follower) =>
+                              follower.relationshipLabel +
+                              "使" +
+                              CREW_CATALOG[follower.crewId].name +
+                              "跟著" +
+                              CREW_CATALOG[follower.followsCrewId].name +
+                              "離開",
+                          )
+                          .join("；")}
+                      </p>
                     )}
 
                     <button
                       className="primary-cta crew-transfer__confirm"
                       type="button"
-                      disabled={
-                        !dismissalPreview ||
-                        dismissalPreview.freedBerths < state.pendingRecruitment.requiredBerths
-                      }
+                      disabled={!dismissalPreview || dismissalPreview.freedBerths < pendingRecruit.requiredBerths}
                       onClick={confirmCrewTransfer}
                     >
                       確認換員
-                      <span aria-hidden="true">→</span>
                     </button>
-                  </>
+                  </div>
                 ) : (
-                  <>
-                    <div className="crew-transfer__resolved">
-                      <span>名冊變動</span>
-                      <p>
-                        {CREW_CATALOG[state.pendingRecruitment.crewId].name}已登船。
-                        {state.pendingRecruitment.chainCrewIds.length > 0
-                          ? " 你的遣離決定引發了同伴跟隨離船。"
-                          : " 舊船員已在最近的安全港下船。"}
-                      </p>
-                    </div>
-                    <div className="fleet-events fleet-events--reveal" aria-label="換員結果">
-                      {state.pendingRecruitment.events.map((event, index) => (
+                  <div className="consequence-reveal__outcome">
+                    <div className="fleet-events" aria-label="換員結果">
+                      {pendingRecruit.events.map((event, index) => (
                         <em data-event={event.type} key={event.type + event.text + index}>
                           {event.text}
                         </em>
                       ))}
                     </div>
-                    <div className="consequence-reveal__next">
-                      <span>下一幕</span>
-                      <strong>{SCENES[state.pendingRecruitment.nextSceneId].title}</strong>
+                    <div className="next-step">
+                      <button className="primary-cta" type="button" onClick={continueAfterCrewTransfer}>
+                        帶著新名冊繼續
+                      </button>
+                      <p>
+                        下一幕
+                        <strong>{SCENES[pendingRecruit.nextSceneId].title}</strong>
+                      </p>
                     </div>
-                    <button
-                      className="primary-cta crew-transfer__confirm"
-                      type="button"
-                      onClick={continueAfterCrewTransfer}
-                    >
-                      帶著新名冊繼續
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  </>
+                  </div>
                 )}
               </section>
-            ) : (
-              <>
-                <div className="story-card__heading">
-                  <p className="eyebrow">{scene.location}</p>
-                  {scene.ending && <span className="ending-number">{scene.ending.number}</span>}
-                  <h1 ref={headingRef} tabIndex={-1}>{scene.title}</h1>
+            ) : scene.ending ? (
+              <div className="ending">
+                <div className="ending-opening">
+                  <div>
+                    <p className="ending-number">{scene.chapter}</p>
+                    <h1 ref={headingRef} tabIndex={-1}>
+                      <Phrases text={scene.title} />
+                    </h1>
+                    <p className="ending-epithet">{scene.ending.epithet}</p>
+                  </div>
+                  <div className="story-card__body">
+                    {body.map((paragraph) => (
+                      <p key={paragraph}>{paragraph}</p>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="story-card__body">
-                  {body.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-                </div>
-
-                {sceneTrial && !scene.ending ? (
-                  <aside
-                    className={"trial-card" + (sceneTrialDone ? " is-done" : "")}
-                    aria-labelledby="trial-card-title"
-                  >
-                    <span className="trial-card__sigil" aria-hidden="true">
-                      {sceneTrial.kind === "battle" ? "戰" : "試"}
-                    </span>
-                    <div className="trial-card__text">
-                      <p className="trial-card__kicker">
-                        {sceneTrial.kind === "battle" ? "可選戰役" : "可選試煉"}
-                        {sceneTrialDone ? ` ・ 已完成 ${"★".repeat(codex.trials[sceneTrial.id] ?? 0)}` : ""}
-                      </p>
-                      <h2 className="trial-card__title" id="trial-card-title">
-                        {sceneTrial.title}
-                      </h2>
-                      <p className="trial-card__teaser">
-                        {sceneTrialDone ? "已收下這場試煉的獎勵，可以再玩一次練手。" : sceneTrial.teaser}
-                      </p>
-                    </div>
-                    <button
-                      className="trial-card__button"
-                      type="button"
-                      onClick={() =>
-                        setActiveTrial({ id: sceneTrial.id, mode: sceneTrialDone ? "practice" : "reward" })
-                      }
-                    >
-                      {sceneTrialDone ? "再玩一次" : sceneTrial.kind === "battle" ? "開戰" : "挑戰"}
-                    </button>
-                  </aside>
-                ) : null}
-
-                {scene.ending ? (
-              <div className="ending-actions">
-                <p className="ending-epithet">{scene.ending.epithet}</p>
                 <section className="memorial-stele" aria-labelledby="memorial-title">
-                  <header className="memorial-stele__header">
-                    <div>
-                      <p className="memorial-stele__kicker">THE NAMES WE CARRY</p>
-                      <h2 className="memorial-stele__title" id="memorial-title">弔念者石碑</h2>
-                    </div>
-                    <strong className="memorial-stele__count">{fallenCrew.length} 名未歸者</strong>
-                  </header>
+                  <h2 id="memorial-title">弔念者石碑</h2>
                   {fallenCrew.length > 0 ? (
-                    <ul className="memorial-stele__list">
-                      {fallenCrew.map((crewId) => {
-                        const crew = CREW_CATALOG[crewId];
-                        const loss = state.crewLosses[crewId] ?? {
-                          causeId: "legacyUnknown" as const,
-                          scene: "舊航程",
-                        };
-                        return (
-                          <li className="memorial-stele__entry" key={crewId}>
-                            <span className="memorial-stele__name">
-                              {crew.sigil} · {crew.name}
-                            </span>
-                            <div>
+                    <>
+                      <p className="memorial-stele__count">{fallenCrew.length} 名未歸者</p>
+                      <ul className="memorial-stele__list">
+                        {fallenCrew.map((crewId) => {
+                          const loss = state.crewLosses[crewId] ?? {
+                            causeId: "legacyUnknown" as const,
+                            scene: "舊航程",
+                          };
+                          return (
+                            <li key={crewId}>
+                              <span className="memorial-stele__name">{CREW_CATALOG[crewId].name}</span>
                               <p className="memorial-stele__cause">
-                                {CREW_LOSS_CATALOG[loss.causeId].label}
+                                {CREW_LOSS_CATALOG[loss.causeId].label}，{loss.scene}
                               </p>
-                              <i className="memorial-stele__scene">記於：{loss.scene}</i>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
                   ) : (
                     <p className="memorial-stele__empty">
                       碑面沒有新刻下的名字。你把所有同行者帶過了這條歸途。
                     </p>
                   )}
                 </section>
+
                 {romanceEpilogues.length > 0 && (
-                  <section className="romance-epilogues" aria-labelledby="romance-title">
+                  <section className="ending-section romance-epilogues" aria-labelledby="romance-title">
                     <header>
-                      <div>
-                        <span>AFTER THE LAST WATCH</span>
-                        <h2 id="romance-title">甲板之後</h2>
-                      </div>
-                      <strong>{romanceEpilogues.length} 段情愫</strong>
+                      <h2 id="romance-title">甲板之後</h2>
+                      <p>{romanceEpilogues.length} 段情愫</p>
                     </header>
                     <div className="romance-grid">
                       {romanceEpilogues.map((romance) => (
                         <article key={romance.id}>
-                          <span aria-hidden="true">{romance.sigils}</span>
+                          <span className="romance-pair">
+                            <CrewTondo id={romance.crew[0]} size={64} facing="right" />
+                            <CrewTondo id={romance.crew[1]} size={64} facing="left" />
+                          </span>
                           <div>
                             <small>{romance.title}</small>
                             <h3>{romance.names}</h3>
@@ -6169,184 +6030,236 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                     </div>
                   </section>
                 )}
-                <section className="survivor-epilogues" aria-labelledby="survivor-title">
-                  <header>
-                    <div>
-                      <span>AFTER THE ODYSSEY</span>
+
+                {epilogueEndingId && (
+                  <section className="ending-section survivor-epilogues" aria-labelledby="survivor-title">
+                    <header>
                       <h2 id="survivor-title">倖存者尾聲</h2>
-                    </div>
-                    <strong>{survivorEpilogues.length} 人</strong>
-                  </header>
-                  {survivorEpilogues.length > 0 ? (
-                    <div className="survivor-grid">
-                      {survivorEpilogues.map((epilogue) => (
-                        <article key={epilogue.crewId}>
-                          <span>{epilogue.sigil}</span>
-                          <div>
-                            <h3>{epilogue.name}</h3>
-                            <small>{epilogue.role}</small>
-                            <p>{epilogue.text}</p>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="survivor-empty">
-                      船員區沒有倖存者。只有航海日誌裡的死因，證明他們曾與你同行。
-                    </p>
-                  )}
-                </section>
+                      <p>{survivorEpilogues.length} 人回來</p>
+                    </header>
+                    {survivorEpilogues.length > 0 ? (
+                      <div className="survivor-grid">
+                        {survivorEpilogues.map((epilogue) => (
+                          <article key={epilogue.crewId}>
+                            <CrewTondo id={epilogue.crewId} size={64} />
+                            <div>
+                              <h3>{epilogue.name}</h3>
+                              <small>{epilogue.role}</small>
+                              <p>{epilogue.text}</p>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="survivor-empty">
+                        船員區沒有倖存者。只有航海日誌裡的死因，證明他們曾與你同行。
+                      </p>
+                    )}
+                  </section>
+                )}
+
                 <div className="ending-buttons">
-                  <button className="primary-cta primary-cta--small" type="button" onClick={restartVoyage}>
-                    再走一次歸途 <span aria-hidden="true">↻</span>
+                  <button className="primary-cta" type="button" onClick={restartVoyage}>
+                    再走一次歸途
                   </button>
                   <button className="secondary-cta" type="button" onClick={shareEnding}>
                     {shareStatus}
                   </button>
+                  <button className="secondary-cta" type="button" onClick={() => setCodexTab("endings")}>
+                    看結局圖鑑
+                  </button>
                 </div>
               </div>
-                ) : (
-                  <div className="choices" role="group" aria-labelledby="choices-prompt">
-                <p className="choices__prompt" id="choices-prompt">你要怎麼做？</p>
-                {visibleChoices.map((choice, index) => {
-                  if (choice.kind === "conflict") {
-                    const conflictStyle = {
-                      "--left-accent": CREW_CATALOG[choice.left.triggeredBy].accent,
-                      "--right-accent": CREW_CATALOG[choice.right.triggeredBy].accent,
-                    } as CSSProperties;
-                    return (
-                      <fieldset
-                        className="conflict-choice"
-                        style={conflictStyle}
-                        key={choice.id}
+            ) : (
+              <div className="story-card__columns">
+                <div className="story-card__text">
+                  {sceneTrigger && activeTriggerId ? (
+                    <div className="crew-trigger-banner">
+                      <CrewTondo id={activeTriggerId} size={52} />
+                      {sceneTrigger.name}的能力或處境觸發了這一幕
+                    </div>
+                  ) : null}
+                  <div className="story-card__body">
+                    {body.map((paragraph) => (
+                      <p key={paragraph}>{paragraph}</p>
+                    ))}
+                  </div>
+
+                  {sceneTrial ? (
+                    <aside
+                      className={"trial-card" + (sceneTrialDone ? " is-done" : "")}
+                      aria-labelledby="trial-card-title"
+                    >
+                      <div>
+                        <p className="trial-card__kicker">
+                          {sceneTrial.kind === "battle" ? "戰役，可以略過" : "試煉，可以略過"}
+                          {sceneTrialDone ? `。已完成 ${"★".repeat(codex.trials[sceneTrial.id] ?? 0)}` : ""}
+                        </p>
+                        <h2 className="trial-card__title" id="trial-card-title">
+                          {sceneTrial.title}
+                        </h2>
+                        <p className="trial-card__teaser">
+                          {sceneTrialDone ? "已收下這場試煉的獎勵，可以再玩一次練手。" : sceneTrial.teaser}
+                        </p>
+                      </div>
+                      <button
+                        className="primary-cta"
+                        type="button"
+                        onClick={() =>
+                          setActiveTrial({ id: sceneTrial.id, mode: sceneTrialDone ? "practice" : "reward" })
+                        }
                       >
-                        <legend>
-                          <em>CREW DIVIDED · 船員分歧</em>
-                          <strong>{choice.prompt}</strong>
-                          <small>{choice.detail}</small>
-                        </legend>
-                        <div className="conflict-choice__sides">
-                          {([choice.left, choice.right] as const).map((side, sideIndex) => {
-                            const source = CREW_CATALOG[side.triggeredBy];
-                            const locked = Boolean(side.requires && !side.requires(state));
-                            return (
-                              <button
-                                className="conflict-choice__side"
-                                data-side={sideIndex === 0 ? "left" : "right"}
-                                style={{ "--side-accent": source.accent } as CSSProperties}
-                                type="button"
-                                disabled={locked}
-                                onClick={() => choose(side)}
-                                key={source.name}
-                              >
-                                <span className="conflict-choice__source">
-                                  <i aria-hidden="true">{source.sigil}</i>
-                                  <small>支持</small>
-                                  <strong>{source.name}</strong>
-                                </span>
-                                <span className="conflict-choice__copy">
-                                  <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
-                                  <small>{locked ? side.requirement : side.detail}</small>
-                                  {!locked && renderChoiceDelta(side)}
-                                </span>
-                                <span className="conflict-choice__mark" aria-hidden="true">
-                                  {(index + 1).toString().padStart(2, "0")}{sideIndex === 0 ? "L" : "R"}
-                                </span>
-                              </button>
-                            );
-                          })}
-                          <span className="conflict-choice__versus" aria-hidden="true">VS</span>
-                        </div>
-                      </fieldset>
-                    );
-                  }
-                  if (choice.kind === "dispatch") {
-                    const dispatchOptions = choice.options.filter(
-                      (option) => !option.visible || option.visible(state),
-                    );
-                    return (
-                      <fieldset className="dispatch-choice" key={choice.id}>
-                        <legend>
-                          <em>CREW DISPATCH · 船員派遣</em>
-                          <strong>{choice.prompt}</strong>
-                          <small>{choice.detail}</small>
-                        </legend>
-                        <div className="dispatch-choice__grid">
-                          {dispatchOptions.map((option, optionIndex) => {
-                            const source = CREW_CATALOG[option.triggeredBy];
-                            const locked = Boolean(
-                              option.requires && !option.requires(state),
-                            );
-                            return (
-                              <button
-                                className="dispatch-choice__option"
-                                style={{ "--crew-accent": source.accent } as CSSProperties}
-                                type="button"
-                                disabled={locked}
-                                onClick={() => choose(option)}
-                                key={option.triggeredBy + option.label}
-                              >
-                                <span className="dispatch-choice__source">
-                                  <i aria-hidden="true">{source.sigil}</i>
-                                  <span>
-                                    <small>派遣</small>
+                        {sceneTrialDone ? "再玩一次" : sceneTrial.kind === "battle" ? "開戰" : "挑戰"}
+                      </button>
+                    </aside>
+                  ) : null}
+                </div>
+
+                <div
+                  className="choices"
+                  role="group"
+                  aria-labelledby="choices-prompt"
+                  key={state.sceneId}
+                  onPointerDown={(event) => pullString(event.target, event.clientX)}
+                  onPointerOut={(event) => easeString(event.target)}
+                  onPointerCancel={(event) => easeString(event.target)}
+                  onClick={(event) => releaseString(event.target)}
+                >
+                  <p className="choices__prompt" id="choices-prompt">你要怎麼做？</p>
+                  {visibleChoices.map((choice, index) => {
+                    if (choice.kind === "conflict") {
+                      const conflictStyle = {
+                        "--left-accent": CREW_CATALOG[choice.left.triggeredBy].accent,
+                        "--right-accent": CREW_CATALOG[choice.right.triggeredBy].accent,
+                      } as CSSProperties;
+                      return (
+                        <fieldset
+                          className="conflict-choice"
+                          style={conflictStyle}
+                          key={choice.id}
+                        >
+                          <legend>
+                            <strong>{choice.prompt}</strong>
+                            <small>{choice.detail}</small>
+                          </legend>
+                          <div className="conflict-choice__sides">
+                            {([choice.left, choice.right] as const).map((side, sideIndex) => {
+                              const source = CREW_CATALOG[side.triggeredBy];
+                              const locked = Boolean(side.requires && !side.requires(state));
+                              return (
+                                <button
+                                  className="conflict-choice__side"
+                                  data-side={sideIndex === 0 ? "left" : "right"}
+                                  style={{ "--side-accent": source.accent } as CSSProperties}
+                                  type="button"
+                                  disabled={locked}
+                                  onClick={() => choose(side)}
+                                  key={source.name}
+                                >
+                                  <span className="conflict-choice__source">
+                                    <CrewTondo id={side.triggeredBy} size={92} facing={sideIndex === 0 ? "right" : "left"} />
+                                    <small>支持</small>
                                     <strong>{source.name}</strong>
                                   </span>
-                                </span>
-                                <span className="dispatch-choice__copy">
-                                  <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
-                                  <small>{locked ? option.requirement : option.detail}</small>
-                                  {!locked && renderChoiceDelta(option)}
-                                </span>
-                                <span className="dispatch-choice__mark" aria-hidden="true">
-                                  {(optionIndex + 1).toString().padStart(2, "0")}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-                    );
-                  }
-                  const locked = Boolean(choice.requires && !choice.requires(state));
-                  const choiceTrigger = choice.triggeredBy
-                    ? CREW_CATALOG[choice.triggeredBy]
-                    : null;
-                  const choiceAccentStyle = choiceTrigger
-                    ? ({ "--crew-accent": choiceTrigger.accent } as CSSProperties)
-                    : undefined;
-                  return (
-                    <button
-                      className={"choice" + (choiceTrigger ? " choice--crew-triggered" : "")}
-                      style={choiceAccentStyle}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => choose(choice)}
-                      key={choice.label}
-                    >
-                      <span className="choice__number">{(index + 1).toString().padStart(2, "0")}</span>
-                      <span className="choice__copy">
-                        {choiceTrigger && (
-                          <em className="choice__crew-source">
-                            {choiceTrigger.sigil} · {choiceTrigger.name}相關
-                          </em>
+                                  <span className="conflict-choice__copy">
+                                    <strong>{side.label.replace(/^支持[^｜]+｜/, "")}</strong>
+                                    <small>{locked ? side.requirement : side.detail}</small>
+                                    {!locked && renderChoiceDelta(side)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                            <span className="conflict-choice__versus" aria-hidden="true">對</span>
+                          </div>
+                        </fieldset>
+                      );
+                    }
+                    if (choice.kind === "dispatch") {
+                      const dispatchOptions = choice.options.filter(
+                        (option) => !option.visible || option.visible(state),
+                      );
+                      return (
+                        <fieldset className="dispatch-choice" key={choice.id}>
+                          <legend>
+                            <strong>{choice.prompt}</strong>
+                            <small>{choice.detail}</small>
+                          </legend>
+                          <div className="dispatch-choice__grid">
+                            {dispatchOptions.map((option) => {
+                              const source = CREW_CATALOG[option.triggeredBy];
+                              const locked = Boolean(option.requires && !option.requires(state));
+                              return (
+                                <button
+                                  className="dispatch-choice__option"
+                                  style={{ "--crew-accent": source.accent } as CSSProperties}
+                                  type="button"
+                                  disabled={locked}
+                                  onClick={() => choose(option)}
+                                  key={option.triggeredBy + option.label}
+                                >
+                                  <CrewTondo id={option.triggeredBy} size={60} />
+                                  <span className="dispatch-choice__copy">
+                                    <em>派遣{source.name}</em>
+                                    <strong>{option.label.replace(/^派遣[^｜]+｜/, "")}</strong>
+                                    <small>{locked ? option.requirement : option.detail}</small>
+                                    {!locked && renderChoiceDelta(option)}
+                                  </span>
+                                  <BowString />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      );
+                    }
+                    const locked = Boolean(choice.requires && !choice.requires(state));
+                    // the person the whole scene is about is already named beside the text
+                    const speaker = choice.triggeredBy === scene.triggeredBy ? undefined : choice.triggeredBy;
+                    const choiceTrigger = speaker ? CREW_CATALOG[speaker] : null;
+                    const choiceAccentStyle = choiceTrigger
+                      ? ({ "--crew-accent": choiceTrigger.accent } as CSSProperties)
+                      : undefined;
+                    return (
+                      <button
+                        className={"choice" + (choiceTrigger ? " choice--crew-triggered" : "")}
+                        style={choiceAccentStyle}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => choose(choice)}
+                        key={choice.label}
+                      >
+                        {speaker ? (
+                          <CrewTondo id={speaker} size={46} />
+                        ) : (
+                          <span className="choice__letter" aria-hidden="true">
+                            {locked ? <Icon name="lock" /> : GREEK_LETTERS[index]}
+                          </span>
                         )}
-                        {choice.tag && <em className="choice__tag">{choice.tag}</em>}
-                        <strong>{choice.label}</strong>
-                        <small>{locked ? choice.requirement : choice.detail}</small>
-                        {!locked && renderChoiceDelta(choice)}
-                      </span>
-                      <span className="choice__arrow" aria-hidden="true">{locked ? "鎖" : "→"}</span>
-                    </button>
-                  );
-                })}
-                  </div>
-                )}
-              </>
+                        <span className="choice__copy">
+                          {choiceTrigger && <em className="choice__crew-source">{choiceTrigger.name}</em>}
+                          {choice.tag && <em className="choice__tag">{choice.tag}</em>}
+                          <strong>{choice.label}</strong>
+                          <small>{locked ? choice.requirement : choice.detail}</small>
+                          {!locked && renderChoiceDelta(choice)}
+                        </span>
+                        <BowString />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </article>
 
-          <p className="voyage__credit">取材自荷馬史詩《奧德賽》· 非官方電影改編</p>
+          <p className="voyage__credit">取材自荷馬史詩《奧德賽》，非官方電影改編</p>
+
+          <ShipStrip
+            crew={state.crew}
+            cargo={state.cargo}
+            change={lastChange}
+            open={manifestOpen}
+            onOpen={() => setManifestOpen(true)}
+          />
         </section>
       )}
       {activeTrial ? (
@@ -6356,6 +6269,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             mode={activeTrial.mode}
             stats={state.stats}
             bestStars={codex.trials[activeTrial.id] ?? 0}
+            art={trialArt(assetBase, activeTrial.id)}
             onFinish={finishTrial}
             onClose={() => setActiveTrial(null)}
           />
@@ -6369,6 +6283,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             codex={codex}
             endings={endingEntries}
             endingArt={endingArt}
+            trialArt={(id) => trialArt(assetBase, id)}
             install={install}
             onTab={setCodexTab}
             onClose={() => setCodexTab(null)}

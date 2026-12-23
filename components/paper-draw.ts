@@ -24,6 +24,40 @@ export function seeded(seed: number) {
   };
 }
 
+let grain: CanvasPattern | null = null;
+
+/** Near-black with the mottled print of the paintings' own figures. */
+export function inkGrain(ctx: Ctx): CanvasPattern | string {
+  if (grain || typeof document === "undefined") return grain ?? SILHOUETTE;
+  const size = 160;
+  const tile = document.createElement("canvas");
+  tile.width = size;
+  tile.height = size;
+  const pen = tile.getContext("2d");
+  if (!pen) return SILHOUETTE;
+  pen.fillStyle = "#080a0a";
+  pen.fillRect(0, 0, size, size);
+  const random = seeded(61);
+  for (let fleck = 0; fleck < 2600; fleck += 1) {
+    const tone = random();
+    pen.fillStyle = tone < 0.5 ? "rgba(46, 50, 46, 0.34)" : tone < 0.86 ? "rgba(0, 0, 0, 0.5)" : "rgba(122, 86, 50, 0.3)";
+    const x = random() * size;
+    const y = random() * size;
+    const rx = 0.35 + random() * 1.1;
+    const ry = 0.3 + random() * 0.6;
+    const turn = random() * Math.PI;
+    for (const dx of [0, -size]) {
+      for (const dy of [0, -size]) {
+        pen.beginPath();
+        pen.ellipse(x + dx, y + dy, rx, ry, turn, 0, Math.PI * 2);
+        pen.fill();
+      }
+    }
+  }
+  grain = ctx.createPattern(tile, "repeat");
+  return grain ?? SILHOUETTE;
+}
+
 /** A torn-paper band: wavy top edge filled down to `bottom`. */
 export function paperBand(
   ctx: Ctx,
