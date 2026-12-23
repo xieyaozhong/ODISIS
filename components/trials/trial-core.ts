@@ -166,9 +166,19 @@ export type HudItem = { label: string; value: string; tone?: "good" | "bad" };
 
 export const TRIAL_WIDTH = 720;
 
-export function trialHeight(viewWidth: number, viewHeight: number) {
+/** On an upright screen the picture stays this short, and the rest is kept for the thumbs; only the sea takes it all. */
+export const TRIAL_TALLEST: Record<TrialId, number> = { bow: 440, gate: 520, cyclops: 900, strait: 1180 };
+const PADS = 230; // CSS pixels under the cave, for the two pads
+
+export function trialHeight(viewWidth: number, viewHeight: number, tallest = 1180) {
   const ratio = viewHeight / Math.max(1, viewWidth);
-  return Math.round(Math.min(1180, Math.max(405, TRIAL_WIDTH * ratio)));
+  return Math.round(Math.min(tallest, Math.max(405, TRIAL_WIDTH * ratio)));
+}
+
+/** The height a trial is played at on a stage of this size (CSS pixels). */
+export function stageHeight(id: TrialId, viewWidth: number, viewHeight: number) {
+  const pads = id === "cyclops" && viewHeight > viewWidth ? PADS : 0;
+  return trialHeight(viewWidth, viewHeight - pads, TRIAL_TALLEST[id]);
 }
 
 function rng(seed: number) {
@@ -318,6 +328,11 @@ export class BowTrial {
     return events;
   }
 
+  /** How far the string is drawn now; it is slack again once the arrow has left. */
+  tension() {
+    return this.arrow || this.pause > 0 ? 0 : this.power;
+  }
+
   score() {
     return this.best;
   }
@@ -335,8 +350,8 @@ export class BowTrial {
       { label: "最佳", value: `${this.best} / ${BOW_RINGS}`, tone: this.best === BOW_RINGS ? "good" : undefined },
       {
         label: "張力",
-        value: `${Math.round(this.power * 100)}%`,
-        tone: this.drawTime > 2.4 ? "bad" : this.power >= 0.85 ? "good" : undefined,
+        value: `${Math.round(this.tension() * 100)}%`,
+        tone: this.drawTime > 2.4 ? "bad" : this.tension() >= 0.85 ? "good" : undefined,
       },
     ];
   }

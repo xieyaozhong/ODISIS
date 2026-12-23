@@ -43,6 +43,8 @@ export async function fontCharacters() {
     for (const match of source.matchAll(/\b(?:title|name|heading):\s*(["`])(.*?)\1/g)) display.push(...han(match[2]));
     for (const match of source.matchAll(/<(h[1-3])\b[^>]*>([\s\S]*?)<\/\1>/g)) display.push(...han(match[2]));
     for (const match of source.matchAll(/\bdisplayText\s*=\s*"([^"]*)"/g)) display.push(...han(match[1]));
+    // what the trials announce across the picture
+    if (path.basename(file) === "trial-core.ts") display.push(...han(source.slice(source.indexOf("export class BowTrial"))));
     if (path.basename(file) === "Landing.tsx") opening = han(source);
   }
   return { text: sorted(text), display: sorted(display), opening: sorted(opening) };

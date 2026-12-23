@@ -26,9 +26,10 @@ export type Pose =
   | "draw"
   | "hunch"
   | "embrace"
+  | "cling"
   | "fallen";
 
-export type Prop = "none" | "spear" | "oar" | "torch" | "cup" | "bow" | "rope" | "staff";
+export type Prop = "none" | "spear" | "sword" | "oar" | "torch" | "cup" | "bow" | "rope" | "staff";
 
 type Skeleton = {
   lean: number;
@@ -184,6 +185,9 @@ function skeletonFor(pose: Pose, style: FigureStyle, time: number, aim: number):
       };
     case "embrace":
       return { ...base, lean: 0.12, frontArm: [1.25, 2.3], backArm: [1.05, 2.1], prop: "none" };
+    case "cling":
+      // knees drawn up and fists closed on something in front of him
+      return { ...base, head: -0.3, frontArm: [1.7, 2.15], backArm: [1.3, 1.8], frontLeg: [1.25, -0.15], backLeg: [0.95, -0.4], prop: "none" };
     default:
       return base;
   }
@@ -472,6 +476,17 @@ export function drawPerson(ctx: Ctx, options: PersonOptions) {
         shapes.lineTo(tip.x - side.x * 2.6, tip.y - side.y * 2.6);
         shapes.closePath();
       }
+      break;
+    }
+    case "sword": {
+      const along = angleOf(s.propAngle || 0.95);
+      const side = { x: -along.y, y: along.x };
+      const hilt = { x: frontHand.x + along.x * 2.5, y: frontHand.y + along.y * 2.5 };
+      shapes.moveTo(hilt.x + side.x * 1.7, hilt.y + side.y * 1.7);
+      shapes.quadraticCurveTo(hilt.x + along.x * 21 + side.x * 2.7, hilt.y + along.y * 21 + side.y * 2.7, hilt.x + along.x * 32, hilt.y + along.y * 32);
+      shapes.quadraticCurveTo(hilt.x + along.x * 21 - side.x * 2.7, hilt.y + along.y * 21 - side.y * 2.7, hilt.x - side.x * 1.7, hilt.y - side.y * 1.7);
+      shapes.closePath();
+      sticks.push({ a: { x: hilt.x + side.x * 4, y: hilt.y + side.y * 4 }, b: { x: hilt.x - side.x * 4, y: hilt.y - side.y * 4 }, width: 1.5 });
       break;
     }
     case "oar": {

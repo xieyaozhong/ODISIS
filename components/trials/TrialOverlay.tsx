@@ -15,21 +15,23 @@ import {
   playWarn,
 } from "../sound-engine";
 import { Icon } from "../icons";
+import { createStage, type ImageName, roomBelow, type Stage, TRIAL_IMAGES, viewFor } from "./stage-kit.ts";
 import {
   createTrial,
   emptyInput,
   type HudItem,
   STAT_LABELS,
+  stageHeight,
   type Stars,
   TRIAL_WIDTH,
   type TrialEvent,
   type TrialGame,
-  trialHeight,
   type TrialId,
   trialReward,
   TRIALS,
   type TrialStats,
 } from "./trial-core.ts";
+import { pictureFoot } from "./draw-cyclops.ts";
 import { drawTrial } from "./trial-draw.ts";
 import styles from "./TrialOverlay.module.css";
 
@@ -41,11 +43,31 @@ type Props = {
   mode: "reward" | "practice";
   stats?: TrialStats;
   bestStars?: number;
+  assetBase: string;
   /** The painting this trial takes place in. */
   art: { src: string; srcSet: string; focal: string };
   onFinish: (stars: Stars) => void;
   onClose: () => void;
 };
+
+const pictures = new Map<string, HTMLImageElement>();
+
+/** Fetches a trial's scenery and puppets; `onReady` runs for each one, at once if it is already here. */
+function loadPictures(assetBase: string, names: ImageName[], onReady: (name: ImageName, image: HTMLImageElement) => void) {
+  for (const name of names) {
+    const src = `${assetBase}/images/trials/${name}.webp`;
+    let image = pictures.get(src);
+    if (!image) {
+      image = new Image();
+      image.decoding = "async";
+      image.src = src;
+      pictures.set(src, image);
+    }
+    const ready = image;
+    if (ready.complete && ready.naturalWidth > 0) onReady(name, ready);
+    else ready.addEventListener("load", () => onReady(name, ready), { once: true });
+  }
+}
 
 function StarRow({ count, label }: { count: number; label: string }) {
   return (
@@ -104,7 +126,7 @@ function soundFor(event: TrialEvent, game: TrialGame) {
   }
 }
 
-export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinish, onClose }: Props) {
+export function TrialOverlay({ trialId, mode, stats, bestStars = 0, assetBase, art, onFinish, onClose }: Props) {
   const trial = TRIALS[trialId];
   const [phase, setPhase] = useState<Phase>("intro");
   const [hud, setHud] = useState<HudItem[]>([]);
@@ -130,6 +152,9 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
     };
   }, []);
 
+  // while the rules are being read
+  useEffect(() => loadPictures(assetBase, TRIAL_IMAGES[trialId], () => {}), [assetBase, trialId]);
+
   useEffect(() => {
     if (phase === "intro") startRef.current?.focus();
     if (phase === "result") resultRef.current?.focus();
@@ -149,15 +174,20 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
     if (!context) return;
 
     const rect = stage.getBoundingClientRect();
-    const game = createTrial(trialId, trialHeight(rect.width, rect.height), attempt + 1);
+    const game = createTrial(trialId, stageHeight(trialId, rect.width, rect.height), attempt + 1);
     gameRef.current = game;
+    const set: Stage = createStage();
+    loadPictures(assetBase, TRIAL_IMAGES[trialId], (name, image) => {
+      set.images[name] = image;
+      set.layers.clear();
+    });
     setAegisReady(true);
     const input = emptyInput();
     const held = { left: false, right: false, action: false };
     let pointer: { x: number; y: number } | null = null;
-    let view = { scale: 1, offsetX: 0, offsetY: 0 };
     let frame = 0;
     let last = performance.now();
+    let pace = 1 / 60;
     let lastHud = "";
     let hudClock = 0;
     let finished = false;
@@ -167,12 +197,8 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.max(1, Math.round(box.width * ratio));
       canvas.height = Math.max(1, Math.round(box.height * ratio));
-      const scale = Math.min(canvas.width / TRIAL_WIDTH, canvas.height / game.height);
-      view = {
-        scale,
-        offsetX: (canvas.width - TRIAL_WIDTH * scale) / 2,
-        offsetY: (canvas.height - game.height * scale) / 2,
-      };
+      set.view = viewFor(game.id, game.height, canvas.width, canvas.height, ratio);
+      set.layers.clear();
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -182,8 +208,8 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       const box = canvas.getBoundingClientRect();
       const ratio = canvas.width / Math.max(1, box.width);
       return {
-        x: ((event.clientX - box.left) * ratio - view.offsetX) / view.scale,
-        y: ((event.clientY - box.top) * ratio - view.offsetY) / view.scale,
+        x: ((event.clientX - box.left) * ratio) / set.view.scale + set.view.left,
+        y: ((event.clientY - box.top) * ratio) / set.view.scale + set.view.top,
       };
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -194,7 +220,11 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       input.pointerDown = true;
       input.pointerX = pointer.x;
       input.pointerY = pointer.y;
-      input.taps.push(pointer);
+      if (game.id === "cyclops" && roomBelow(set.view, game.height) && pointer.y > pictureFoot(game)) {
+        // the two pads under the picture
+        if (pointer.x < TRIAL_WIDTH / 2) input.upPressed = true;
+        else input.downPressed = true;
+      } else input.taps.push(pointer);
     };
     const onPointerMove = (event: PointerEvent) => {
       pointer = toVirtual(event);
@@ -257,6 +287,8 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       frame = requestAnimationFrame(tick);
       let elapsed = Math.min(0.1, (now - last) / 1000);
       last = now;
+      pace += (elapsed - pace) * 0.02;
+      if (pace > 0.027) set.calm = true;
       if (pausedRef.current || finished) elapsed = 0;
       if (pendingSpecial.current) {
         input.specialPressed = true;
@@ -276,16 +308,9 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
         input.specialPressed = false;
       }
 
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.fillStyle = "#050708";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.setTransform(view.scale, 0, 0, view.scale, view.offsetX, view.offsetY);
-      context.save();
-      context.beginPath();
-      context.rect(0, 0, TRIAL_WIDTH, game.height);
-      context.clip();
-      drawTrial(context, game, pointer);
-      context.restore();
+      const { left, top, scale } = set.view;
+      context.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+      drawTrial(context, game, set, pointer);
 
       hudClock += 1;
       if (hudClock % 6 === 0) {
@@ -320,7 +345,7 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       document.removeEventListener("visibilitychange", onVisibility);
       gameRef.current = null;
     };
-  }, [attempt, phase, setPausedBoth, trialId]);
+  }, [assetBase, attempt, phase, setPausedBoth, trialId]);
 
   useEffect(() => {
     if (phase === "play") return;
@@ -390,9 +415,9 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
       </header>
 
       {phase === "play" ? (
-        <div className={styles.hud} aria-hidden="true">
+        <div className={styles.hud}>
           {hud.map((item) => (
-            <span key={item.label} className={styles.hudItem} data-tone={item.tone}>
+            <span key={item.label} className={styles.hudItem} data-tone={item.tone} aria-hidden="true">
               <small>{item.label}</small>
               {item.value}
             </span>
@@ -400,7 +425,7 @@ export function TrialOverlay({ trialId, mode, stats, bestStars = 0, art, onFinis
           {trialId === "gate" ? (
             <button
               type="button"
-              className={styles.aegis}
+              className={`primary-cta ${styles.aegis}`}
               disabled={!aegisReady}
               onClick={() => {
                 pendingSpecial.current = true;

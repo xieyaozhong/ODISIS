@@ -6269,6 +6269,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
             mode={activeTrial.mode}
             stats={state.stats}
             bestStars={codex.trials[activeTrial.id] ?? 0}
+            assetBase={assetBase}
             art={trialArt(assetBase, activeTrial.id)}
             onFinish={finishTrial}
             onClose={() => setActiveTrial(null)}
