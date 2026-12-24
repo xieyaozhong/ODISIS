@@ -263,7 +263,7 @@ export function CodexDialog({ tab, codex, endings, endingArt, trialArt, install,
               <section>
                 <h3>三值與反噬</h3>
                 <p>
-                  智謀、人心、神怒都從 5 開始，在 0 到 10 之間移動。任何一項碰到 0 或 10，就會觸發反噬：船員可能受傷、離船，甚至喪命。配樂也會隨局勢變得更急。
+                  智謀、人心、神怒都從 5 開始，在 0 到 10 之間移動。任何一項碰到 0 或 10，就會觸發反噬：船員可能受傷、離船，甚至喪命。配樂也會隨局勢加進更多鼓聲與人聲。
                 </p>
               </section>
               <section>

@@ -669,5 +669,6 @@ test("plays the original score and a bowstring release on every choice", async (
   assert.match(component, /aria-pressed=\{on\}/);
   assert.match(engine, /export function playBowRelease/);
   assert.match(engine, /visibilitychange/);
-  assert.doesNotMatch(engine, /\.mp3|\.ogg|\.wav/, "score is synthesised, no audio files");
+  assert.match(component, /prepareSound\(assetBase\)/);
+  assert.match(engine, /SCORE_FILE/, "instruments come from the sheet built by scripts/build-score.py");
 });

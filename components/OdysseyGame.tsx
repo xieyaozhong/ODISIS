@@ -74,13 +74,14 @@ import {
   playChime,
   playDanger,
   playImpact,
+  prepareSound,
   setMusicActive,
   setMusicIntensity,
   setMusicTheme,
   setSoundEnabled,
   unlockSound,
 } from "./sound-engine";
-import { intensityForStats, themeForScene, type ThemeId } from "./sound-synth.ts";
+import { intensityForStats, themeForScene, type ThemeId } from "./score.ts";
 import {
   type Stars,
   TRIAL_BY_SCENE,
@@ -5210,6 +5211,7 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
 
   useEffect(() => {
     registerServiceWorker(assetBase);
+    prepareSound(assetBase);
   }, [assetBase]);
 
   useEffect(() => {
