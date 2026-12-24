@@ -96,8 +96,8 @@ function cliff(ctx: Ctx, game: StraitTrial, stage: Stage, side: -1 | 1) {
     if (images.rock) {
       ctx.save();
       ctx.clip();
-      const height = 375 * 0.9;
-      const width = 235 * 0.9;
+      const height = images.rock.height * 0.9;
+      const width = images.rock.width * 0.9;
       const offset = (((game.traveled - view.top) % height) + height) % height;
       for (let y = view.top + offset - height; y < view.bottom; y += height) {
         for (let x = side < 0 ? edge + 26 - width : edge - 26; side < 0 ? x > outer - width : x < outer; x += width * side) {

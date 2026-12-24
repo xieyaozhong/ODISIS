@@ -308,4 +308,6 @@ if __name__ == "__main__":
     save("whirlpool", whirlpool(), 80)
     save("reef", reef(), 80)
     save("floor", floor(), 66)
-    save("rock", strip(painting("giant-hunger")[290:575, 1185:1420], 90, 3), 74)
+    wall = strip(painting("giant-hunger")[290:575, 1185:1420], 90, 3)
+    wall = strip(wall.transpose(1, 0, 2).copy(), 65, 2).transpose(1, 0, 2).copy()  # and from side to side
+    save("rock", wall, 74)

@@ -76,7 +76,7 @@ const fontUrl = (file: string) => `${basePath}/fonts/${file}.woff2`;
 const fontStyles = FONT_FACES.map(
   ({ family, file, range }) =>
     `@font-face{font-family:"${family}";src:url("${fontUrl(file)}") format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:${range}}`,
-).join("") + `:root{--paper-grain:url("${basePath}/images/paper.webp")}`;
+).join("") + `:root{--paper-grain:url("${basePath}/images/paper.webp");--stone:url("${basePath}/images/trials/rock.webp")}`;
 
 // A returning player goes straight back to the voyage; this keeps the title
 // page from flashing by while the saved game loads.

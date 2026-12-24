@@ -326,6 +326,15 @@ button.wordmark {
   scrollbar-color: rgba(227, 186, 121, 0.28) transparent;
 }
 
+/* the list sinks into the dark instead of being cut off mid-line */
+@media (min-width: 1041px) {
+  .ship-manifest {
+    padding-bottom: 72px;
+    -webkit-mask: linear-gradient(180deg, #000 calc(100% - 72px), transparent);
+    mask: linear-gradient(180deg, #000 calc(100% - 72px), transparent);
+  }
+}
+
 .manifest__header h2 {
   margin: 0 0 12px;
   font-family: var(--font-display);
@@ -1347,84 +1356,254 @@ button.wordmark {
   font-size: 0.95rem;
 }
 
-/* A grave stele: pediment above, names cut into the stone. */
+/* A grave stele in the paintings' own stone: dark, with lines of worn bronze.
+   The gable (components/Stele.tsx) is drawn 700 wide; the shaft is 612 of that. */
 .memorial-stele {
+  --stone-face:
+    radial-gradient(86% 420px at 26% 0, rgba(164, 206, 214, 0.2), rgba(164, 206, 214, 0) 74%),
+    linear-gradient(90deg, rgba(4, 7, 9, 0.5), rgba(4, 7, 9, 0) 16% 84%, rgba(4, 7, 9, 0.62)),
+    linear-gradient(180deg, rgba(20, 31, 36, 0.4), rgba(10, 15, 18, 0.66)),
+    var(--stone) 0 0 / 300px auto;
   position: relative;
-  max-width: 540px;
-  margin: 64px auto 0;
-  padding: 150px clamp(30px, 6vw, 66px) 64px;
-  background:
-    radial-gradient(110% 52% at 30% 6%, rgba(255, 248, 228, 0.34), rgba(255, 248, 228, 0) 72%),
-    linear-gradient(90deg, rgba(20, 20, 18, 0.24), rgba(20, 20, 18, 0) 7% 93%, rgba(20, 20, 18, 0.34)),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(12, 14, 14, 0.44)),
-    #8e8a7c;
-  clip-path: polygon(0 100px, 46% 13px, 46% 0, 54% 0, 54% 13px, 100% 100px, 100% 118px, 96.5% 118px, 96.5% 100%, 3.5% 100%, 3.5% 118px, 0 118px);
+  max-width: 700px;
+  margin: 76px auto 0;
   text-align: center;
 }
 
-/* the cut edges: a triangle in the gable, a ledge under it, a frame round the names */
+/* moonlight on the ground around it */
 .memorial-stele::before {
   position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 122px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 540 122' preserveAspectRatio='none'%3E%3Cpath d='M70 92 270 32 470 92Z' fill='rgba(20,20,18,.16)' stroke='rgba(20,20,18,.55)' stroke-width='1.500'/%3E%3Cpath d='M0 100h540M0 118h540' stroke='rgba(20,20,18,.5)' stroke-width='1.500'/%3E%3Cpath d='M0 101.500h540M70 93.500h400' stroke='rgba(255,250,235,.3)'/%3E%3Ccircle cx='270' cy='71' r='13' fill='none' stroke='rgba(20,20,18,.6)' stroke-width='1.500'/%3E%3Ccircle cx='270' cy='71' r='5' fill='rgba(20,20,18,.5)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  z-index: -1;
+  background: radial-gradient(50% 50% at 50% 46%, rgba(126, 176, 188, 0.17), rgba(126, 176, 188, 0));
   content: "";
-}
-
-.memorial-stele::after {
-  position: absolute;
-  top: 136px;
-  right: calc(3.5% + 14px);
-  bottom: 18px;
-  left: calc(3.5% + 14px);
-  border: 1px solid rgba(20, 20, 18, 0.42);
-  box-shadow: 1px 1px 0 rgba(255, 250, 235, 0.22), inset 1px 1px 0 rgba(255, 250, 235, 0.22);
-  content: "";
+  inset: -70px max(-84px, calc(-1 * var(--gutter))) -40px;
   pointer-events: none;
 }
 
+.memorial-stele__gable {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke: rgba(222, 176, 112, 0.86);
+  stroke-linejoin: round;
+  stroke-width: 1.3;
+}
+
+.memorial-stele__gable path {
+  vector-effect: non-scaling-stroke;
+}
+
+.memorial-stele__gable .stele-dark {
+  fill: #0a1014;
+}
+
+.memorial-stele__gable .stele-faint {
+  stroke: rgba(222, 176, 112, 0.5);
+}
+
+/* the sea in front of the empty ship */
+.memorial-stele__gable .stele-wave {
+  fill: #122026;
+  stroke: rgba(222, 176, 112, 0.62);
+}
+
+/* the stone of the gable, cut to its outline */
+.memorial-stele::after {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: var(--stone-face), #17232a;
+  aspect-ratio: 700 / 232;
+  clip-path: polygon(50% 21.6%, 98.6% 68.1%, 98.6% 74.1%, 95.1% 74.1%, 95.1% 89.7%, 93.7% 89.7%, 93.7% 100%, 6.3% 100%, 6.3% 89.7%, 4.9% 89.7%, 4.9% 74.1%, 1.4% 74.1%, 1.4% 68.1%);
+  content: "";
+}
+
+.memorial-stele__stone {
+  position: relative;
+  margin: -1px 6.28% 0;
+  padding: 26px calc(6.8% + clamp(12px, 3vw, 26px)) 56px;
+  background: linear-gradient(180deg, rgba(4, 7, 9, 0.66), rgba(4, 7, 9, 0) 44px), var(--stone-face), #17232a;
+}
+
+.memorial-stele__stone[data-lit] {
+  padding-bottom: 104px;
+}
+
+/* fluted pilasters */
+.memorial-stele__stone::before,
+.memorial-stele__stone::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6.8%;
+  background: repeating-linear-gradient(90deg, rgba(222, 176, 112, 0.3) 0 1px, rgba(4, 7, 9, 0.3) 1px 4px, rgba(4, 7, 9, 0) 4px 20%);
+  border-inline: 1px solid rgba(222, 176, 112, 0.62);
+  content: "";
+}
+
+.memorial-stele__stone::before {
+  left: 0;
+}
+
+.memorial-stele__stone::after {
+  right: 0;
+}
+
 .memorial-stele h2 {
-  color: #171816;
-  font-size: 1.95rem;
-  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.25);
+  color: var(--paper);
+  font-size: 2rem;
+  letter-spacing: 0.06em;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.9), 0 1px 0 rgba(190, 220, 226, 0.16);
 }
 
 .memorial-stele__count {
-  margin: 4px 0 0;
-  color: rgba(16, 17, 15, 0.8);
-  font-size: 0.95rem;
+  margin: 6px 0 0;
+  color: var(--bronze-bright);
+  font-family: var(--font-serif);
+  font-size: 1rem;
 }
 
 .memorial-stele__list {
   display: grid;
-  margin: 26px 0 0;
+  margin: 32px 0 0;
   padding: 0;
-  gap: 20px;
+  gap: 34px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   list-style: none;
+}
+
+.memorial-stele__list li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+/* the dead are pale in this world: a cold light behind each face */
+.memorial-stele__list canvas {
+  margin-inline: auto;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px rgba(6, 10, 12, 0.55), 0 0 34px 6px rgba(158, 206, 216, 0.24);
 }
 
 .memorial-stele__name {
   display: block;
-  color: #121311;
+  margin-top: 14px;
+  color: var(--paper);
   font-family: var(--font-display);
-  font-size: 1.5rem;
-  line-height: 1.5;
-  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.25);
+  font-size: 1.42rem;
+  line-height: 1.45;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.9), 0 1px 0 rgba(190, 220, 226, 0.14);
 }
 
 .memorial-stele__cause,
 .memorial-stele__empty {
-  margin: 0;
-  color: rgba(16, 17, 15, 0.86);
+  margin: 4px auto 0;
+  color: var(--paper-2);
   font-family: var(--font-serif);
-  font-size: 1rem;
-  line-height: 1.75;
+  font-size: 0.98rem;
+  line-height: 1.8;
+  text-wrap: balance;
 }
 
 .memorial-stele__empty {
-  margin-top: 20px;
+  max-width: 21em;
+  margin-top: 18px;
+}
+
+.memorial-stele__lamps {
+  position: absolute;
+  z-index: 1;
+  right: 8%;
+  bottom: -1px;
+  left: 8%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px clamp(4px, 1.6vw, 16px);
+}
+
+/* what the flames throw up the stone */
+.memorial-stele__lamps::before {
+  position: absolute;
+  z-index: -1;
+  right: -9.5%;
+  bottom: 0;
+  left: -9.5%;
+  height: 190px;
+  background: radial-gradient(50% 100% at 50% 100%, rgba(244, 158, 74, 0.34), rgba(244, 158, 74, 0));
+  content: "";
+  pointer-events: none;
+}
+
+.memorial-stele__lamps svg {
+  overflow: visible;
+  width: clamp(30px, 10%, 46px);
+}
+
+.lamp-bowl {
+  fill: #0a0e10;
+  stroke: rgba(222, 176, 112, 0.95);
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+}
+
+.lamp-flame {
+  fill: #ffd58f;
+  filter: drop-shadow(0 0 5px rgba(255, 170, 80, 0.95)) drop-shadow(0 0 14px rgba(255, 140, 50, 0.7));
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: lamp 2.6s ease-in-out var(--flicker, 0s) infinite;
+}
+
+@keyframes lamp {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+
+  18% {
+    transform: scale(0.94, 1.12) skewX(-5deg);
+  }
+
+  41% {
+    transform: scale(1.06, 0.9) skewX(4deg);
+  }
+
+  63% {
+    transform: scale(0.96, 1.08) skewX(2deg);
+  }
+
+  82% {
+    transform: scale(1.03, 0.95) skewX(-4deg);
+  }
+}
+
+/* two steps */
+.memorial-stele__steps {
+  position: relative;
+  height: 34px;
+}
+
+.memorial-stele__steps::before,
+.memorial-stele__steps::after {
+  position: absolute;
+  height: 17px;
+  background: linear-gradient(180deg, rgba(164, 206, 214, 0.1), rgba(4, 7, 9, 0.46)), var(--stone) 0 60px / 300px auto, #17232a;
+  border: 1px solid rgba(222, 176, 112, 0.6);
+  border-bottom: 0;
+  content: "";
+}
+
+.memorial-stele__steps::before {
+  top: 0;
+  right: 3.4%;
+  left: 3.4%;
+}
+
+.memorial-stele__steps::after {
+  top: 17px;
+  right: 0;
+  left: 0;
 }
 
 .romance-grid,

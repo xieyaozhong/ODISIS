@@ -64,6 +64,7 @@ import {
 import { Icon } from "./icons";
 import { Landing, LANDING_FOCAL } from "./Landing";
 import { StatHud } from "./StatHud";
+import { SteleGable, SteleLamps } from "./Stele";
 import { VoyageMenu } from "./VoyageMenu";
 import { fleetChange } from "./ship/ship-layout.ts";
 import { ShipPanel, type ShipSelection } from "./ship/ShipPanel";
@@ -5979,32 +5980,38 @@ export function OdysseyGame({ assetBase = "" }: { assetBase?: string }) {
                 </div>
 
                 <section className="memorial-stele" aria-labelledby="memorial-title">
-                  <h2 id="memorial-title">弔念者石碑</h2>
-                  {fallenCrew.length > 0 ? (
-                    <>
-                      <p className="memorial-stele__count">{fallenCrew.length} 名未歸者</p>
-                      <ul className="memorial-stele__list">
-                        {fallenCrew.map((crewId) => {
-                          const loss = state.crewLosses[crewId] ?? {
-                            causeId: "legacyUnknown" as const,
-                            scene: "舊航程",
-                          };
-                          return (
-                            <li key={crewId}>
-                              <span className="memorial-stele__name">{CREW_CATALOG[crewId].name}</span>
-                              <p className="memorial-stele__cause">
-                                {CREW_LOSS_CATALOG[loss.causeId].label}，{loss.scene}
-                              </p>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
-                  ) : (
-                    <p className="memorial-stele__empty">
-                      碑面沒有新刻下的名字。你把所有同行者帶過了這條歸途。
-                    </p>
-                  )}
+                  <SteleGable />
+                  <div className="memorial-stele__stone" data-lit={fallenCrew.length > 0 || undefined}>
+                    <h2 id="memorial-title">弔念者石碑</h2>
+                    {fallenCrew.length > 0 ? (
+                      <>
+                        <p className="memorial-stele__count">{fallenCrew.length} 名未歸者</p>
+                        <ul className="memorial-stele__list">
+                          {fallenCrew.map((crewId) => {
+                            const loss = state.crewLosses[crewId] ?? {
+                              causeId: "legacyUnknown" as const,
+                              scene: "舊航程",
+                            };
+                            return (
+                              <li key={crewId}>
+                                <CrewTondo id={crewId} size={76} state="lost" />
+                                <span className="memorial-stele__name">{CREW_CATALOG[crewId].name}</span>
+                                <p className="memorial-stele__cause">
+                                  {CREW_LOSS_CATALOG[loss.causeId].label}，{loss.scene}
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <SteleLamps count={fallenCrew.length} />
+                      </>
+                    ) : (
+                      <p className="memorial-stele__empty">
+                        碑面沒有新刻下的名字。你把所有同行者帶過了這條歸途。
+                      </p>
+                    )}
+                  </div>
+                  <div className="memorial-stele__steps" aria-hidden="true" />
                 </section>
 
                 {romanceEpilogues.length > 0 && (
